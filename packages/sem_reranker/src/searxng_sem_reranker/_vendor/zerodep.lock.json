@@ -1,5 +1,5 @@
 {
-  "generated_by": "zerodep 2026.10.24",
+  "generated_by": "zerodep 2026.12.3",
   "lock_version": 1,
   "modules": {
     "cache": {
@@ -12,11 +12,11 @@
     },
     "httpclient": {
       "files": {
-        "httpclient.py": "5cdbed98fec7900cd793610cf5d6a9848b60a777ecfd7c2d42140745225d81b3"
+        "httpclient.py": "54e87af2946fe7ffd41c0ec94b69acf6b62e9c569187bebe662979da5706f615"
       },
       "requested": true,
-      "upstream_hash": "05cc27e73a15c1f2ad6f0ebc57f3d862aa72e26601644b1f7a7cf1cd934a67e3",
-      "version": "0.6.2"
+      "upstream_hash": "a2c34895b77fe4c4e157d76b86193e819a8300f6158357e275fa3c7b4eacd9d8",
+      "version": "0.8.0"
     },
     "retry": {
       "files": {
@@ -36,7 +36,7 @@
     }
   },
   "source": {
-    "ref": "v2026.10.25",
+    "ref": "v2026.12.4",
     "repo": "Oaklight/zerodep"
   }
 }
