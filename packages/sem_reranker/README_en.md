@@ -86,7 +86,7 @@ sem_reranker:
   decisions:
     enabled: false
     format: systemone              # systemone | openai_decisions
-    url: https://api.typesafe.ai/v1/systemone  # direct Typesafe, or via Rosetta https://example.invalid/v1/systemone; for openai_decisions use https://api.openai.com/v1/decisions
+    url: https://api.typesafe.ai/v1/systemone  # or https://api.openai.com/v1/decisions (via Rosetta: https://example.invalid/v1/...)
     model: drex-v2.0  # jev-preview (SystemOne) / gpt-6-luna (OpenAI Decisions)
     api_key_env: ""
     api_key: ""
