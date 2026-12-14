@@ -41,9 +41,7 @@ def fetch_searxng(query, n=10):
 
 
 def _url_for(fmt):
-    base = os.environ.get(
-        "ROSETTA_PROD_BASE_URL", "https://example.invalid/v1"
-    ).rstrip("/")
+    base = os.environ["ROSETTA_PROD_BASE_URL"].rstrip("/")
     return f"{base}/systemone" if fmt == "systemone" else f"{base}/decisions"
 
 

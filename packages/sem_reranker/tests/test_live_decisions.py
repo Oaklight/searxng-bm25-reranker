@@ -114,9 +114,7 @@ QUESTIONS = {
 
 
 def _base_url() -> str:
-    return os.environ.get(
-        "ROSETTA_PROD_BASE_URL", "https://example.invalid/v1"
-    )
+    return os.environ["ROSETTA_PROD_BASE_URL"]
 
 
 def _url_for(fmt: str) -> str:

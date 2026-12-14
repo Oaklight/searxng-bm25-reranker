@@ -11,11 +11,11 @@ from searxng_sem_reranker import load_config
 SEARXNG_URL = "https://searxng.example.invalid"
 
 # Rosetta env - ROSETTA_PROD_* is the source of truth; ROSETTA_* aliases if set.
-ROSETTA_BASE_URL = (
-    os.environ.get("ROSETTA_PROD_BASE_URL")
-    or os.environ.get("ROSETTA_BASE_URL")
-    or "https://example.invalid/v1"
+ROSETTA_BASE_URL = os.environ.get("ROSETTA_PROD_BASE_URL") or os.environ.get(
+    "ROSETTA_BASE_URL"
 )
+if not ROSETTA_BASE_URL:
+    raise SystemExit("Set ROSETTA_PROD_BASE_URL to the llm-rosetta base URL")
 # Normalize: strip trailing /v1 if present for consistent joining
 base = ROSETTA_BASE_URL.rstrip("/")
 # Provide list with one normalized base for iteration
@@ -55,7 +55,7 @@ def make_settings(format_name, model, mode, score_question=""):
     # Endpoint: /v1/systemone or /v1/decisions
     suffix = "/v1/systemone" if format_name == "systemone" else "/v1/decisions"
     # If base already ends with /v1, we need to avoid doubling. Reconstruct from known host.
-    # base is like https://example.invalid/v1 -> host is without /v1
+    # base is like <service>/v1 -> host is without /v1
     host = base[:-3] if base.endswith("/v1") else base
     url = host + suffix
 

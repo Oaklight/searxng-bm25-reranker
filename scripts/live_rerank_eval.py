@@ -56,9 +56,7 @@ def fetch_results(query, n=5):
 
 # Build URL correctly: base is .../v1, need .../v1/systemone
 def build_url(fmt):
-    base = os.environ.get(
-        "ROSETTA_PROD_BASE_URL", "https://example.invalid/v1"
-    ).rstrip("/")
+    base = os.environ["ROSETTA_PROD_BASE_URL"].rstrip("/")
     # suffix is /v1/systemone -> if base already ends with /v1, append /systemone or /decisions
     if base.endswith("/v1"):
         base = base[:-3]
