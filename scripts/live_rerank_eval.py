@@ -9,7 +9,7 @@ import urllib.parse
 import pathlib
 
 QUERIES = ["machine learning", "python asyncio", "rust ownership"]
-SEARXNG_URL = "https://searxng.example.invalid/search"
+SEARXNG_URL = os.environ.get("SEARXNG_URL", "http://localhost:8080/search")
 MODELS = ["jev-preview", "drex-v2.0"]
 FORMATS = ["systemone", "openai_decisions"]
 MODES = ["per_result", "multi_choice"]

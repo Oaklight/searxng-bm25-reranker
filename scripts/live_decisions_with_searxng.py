@@ -7,7 +7,7 @@ import json
 import urllib.request
 import urllib.parse
 
-SEARXNG_BASE = "https://searxng.example.invalid"
+SEARXNG_BASE = os.environ.get("SEARXNG_BASE", "http://localhost:8080")
 QUERIES = [
     "python asyncio",
     "rust ownership borrow checker",

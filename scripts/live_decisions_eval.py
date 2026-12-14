@@ -8,7 +8,7 @@ import urllib.error
 import searxng_sem_reranker as sem
 from searxng_sem_reranker import load_config
 
-SEARXNG_URL = "https://searxng.example.invalid"
+SEARXNG_URL = os.environ.get("SEARXNG_URL", "http://localhost:8080")
 
 # Rosetta env - ROSETTA_PROD_* is the source of truth; ROSETTA_* aliases if set.
 ROSETTA_BASE_URL = os.environ.get("ROSETTA_PROD_BASE_URL") or os.environ.get(
