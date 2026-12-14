@@ -152,11 +152,7 @@ def test_invalid_values_fall_back_to_neutral_defaults() -> None:
 
 def test_url_is_kept_verbatim() -> None:
     cfg = load_config(
-        {
-            "sem_reranker": {
-                "rerank": {"url": "https://example.test/custom/rerank?x=1"}
-            }
-        }
+        {"sem_reranker": {"rerank": {"url": "https://example.test/custom/rerank?x=1"}}}
     )
     assert cfg.rerank.url == "https://example.test/custom/rerank?x=1"
 

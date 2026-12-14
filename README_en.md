@@ -74,7 +74,7 @@ sem_reranker:
     format: systemone
     url: https://console.nace.ai/v1/systemone  # drex-v2.0 (Nace.ai)
     model: drex-v2.0
-    api_key_env: ""           # set when upstream uses API key (NACE_API_KEY / TYPESAFE_API_KEY / OPENAI_API_KEY, or ROSETTA_PROD_KEY via service)
+    api_key_env: ""           # set when upstream uses API key (NACE_API_KEY / TYPESAFE_API_KEY / OPENAI_API_KEY, or ROSETTA_PROD_KEY)
     mode: per_result
     top_k: 10
     timeout_ms: 5000

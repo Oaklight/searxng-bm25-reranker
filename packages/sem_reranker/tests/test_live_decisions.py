@@ -6,7 +6,7 @@ SearXNG: attempts to fetch JSON results from the deployed instance at
   synthetic documents are used and a warning is emitted — the decisions path is
   still exercised live.
 
-Decisions: hits the real llm-rosetta (ROSETTA_PROD_BASE_URL +
+Decisions: hits the real llm-rosetta endpoint (ROSETTA_PROD_BASE_URL +
   /v1/systemone or /v1/decisions) with ROSETTA_PROD_KEY.
   4 format x model combos x 2 modes = 8 live score paths.
 

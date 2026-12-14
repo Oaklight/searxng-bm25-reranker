@@ -86,7 +86,7 @@ sem_reranker:
   decisions:
     enabled: false
     format: systemone              # systemone | openai_decisions
-    url: https://console.nace.ai/v1/systemone  # drex-v2.0 (Nace.ai); jev-preview: https://api.typesafe.ai/v1/systemone; gpt-6-luna: https://api.openai.com/v1/decisions (or via the llm-rosetta, /v1/...)
+    url: https://console.nace.ai/v1/systemone  # drex-v2.0 (Nace.ai); jev-preview: https://api.typesafe.ai/v1/systemone; gpt-6-luna: https://api.openai.com/v1/decisions
     model: drex-v2.0  # Nace.ai; others: jev-preview (TypeSafe), gpt-6-luna (OpenAI Decisions)
     api_key_env: ""
     api_key: ""
@@ -208,7 +208,7 @@ SearXNG snippets are far below the 8k limit.
 | systemone | decisions | `model`, `state`, `questions` | `answers[].{noul,probabilities}` |
 | openai_decisions | decisions | `model`, `input`, `questions` | `answers[].{predicate,choices}` |
 
-The same `format` works with a self-hosted service that uses that shape, including the [llm-llm-rosetta](https://github.com/Oaklight/llm-rosetta). Point `url` at the service endpoint.
+The same `format` also works with any endpoint that uses that shape. Point `url` at that endpoint.
 
 Real upstream endpoints:
 
@@ -217,8 +217,6 @@ Real upstream endpoints:
 | `systemone` | Nace.ai | `drex-v2.0` | `POST https://console.nace.ai/v1/systemone` |
 | `systemone` | TypeSafe | `jev-preview` | `POST https://api.typesafe.ai/v1/systemone` |
 | `openai_decisions` | OpenAI | `gpt-6-luna` | `POST https://api.openai.com/v1/decisions` |
-
-Through the llm-rosetta, use `/v1/systemone` or `/v1/decisions` with the same models.
 
 ### Wire-format provenance (`_rosetta`)
 

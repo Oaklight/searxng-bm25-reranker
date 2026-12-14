@@ -21,5 +21,4 @@ To update a wire format:
 
 ## Related
 
-- [llm-llm-rosetta](https://github.com/Oaklight/llm-rosetta) — self-hosted service that speaks the same shapes; point `sem_reranker.*.url` at it.
 - [zerodep](https://github.com/Oaklight/zerodep) — HTTP / cache / retry / cosine / RRF vendored modules used alongside these adapters.

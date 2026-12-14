@@ -55,7 +55,7 @@ def make_settings(format_name, model, mode, score_question=""):
     # Endpoint: /v1/systemone or /v1/decisions
     suffix = "/v1/systemone" if format_name == "systemone" else "/v1/decisions"
     # If base already ends with /v1, we need to avoid doubling. Reconstruct from known host.
-    # base is like <service>/v1 -> host is without /v1
+    # base is like <base>/v1 -> host is without /v1
     host = base[:-3] if base.endswith("/v1") else base
     url = host + suffix
 

@@ -80,7 +80,7 @@ sem_reranker:
   decisions:
     enabled: false
     format: systemone              # systemone | openai_decisions
-    url: https://console.nace.ai/v1/systemone  # drex-v2.0 (Nace.ai); jev-preview: https://api.typesafe.ai/v1/systemone; gpt-6-luna: https://api.openai.com/v1/decisions (or via the llm-rosetta, /v1/...)
+    url: https://console.nace.ai/v1/systemone  # drex-v2.0 (Nace.ai); jev-preview: https://api.typesafe.ai/v1/systemone; gpt-6-luna: https://api.openai.com/v1/decisions
     model: drex-v2.0  # Nace.ai; others: jev-preview (TypeSafe), gpt-6-luna (OpenAI Decisions)
     api_key_env: ""
     api_key: ""
@@ -184,7 +184,7 @@ sem_reranker:
 | systemone | decisions | `model`、`state`、`questions` | `answers[].{noul,probabilities}` |
 | openai_decisions | decisions | `model`、`input`、`questions` | `answers[].{predicate,choices}` |
 
-同一个 `format` 也可用于支持该格式的自建网关，包括 [llm-rosetta 网关](https://github.com/Oaklight/llm-rosetta)。把 `url` 指向网关端点。
+同一个 `format` 也可用于任何支持该格式的端点。把 `url` 指向该端点。
 
 真实上游端点：
 
@@ -193,8 +193,6 @@ sem_reranker:
 | `systemone` | Nace.ai | `drex-v2.0` | `POST https://console.nace.ai/v1/systemone` |
 | `systemone` | TypeSafe | `jev-preview` | `POST https://api.typesafe.ai/v1/systemone` |
 | `openai_decisions` | OpenAI | `gpt-6-luna` | `POST https://api.openai.com/v1/decisions` |
-
-通过 Rosetta 网关，使用 `/v1/systemone` 或 `/v1/decisions`，模型相同。
 
 ### Wire-format 来源（`_rosetta`）
 
