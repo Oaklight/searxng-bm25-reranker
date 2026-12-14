@@ -310,6 +310,13 @@ def _decision_key(stage: StageConfig | DecisionConfig, state: str, qid: str) -> 
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+def _multi_choice_key(
+    stage: StageConfig | DecisionConfig, state: str, qid: str, instructions: str
+) -> str:
+    raw = "\0".join((stage.format, stage.model, stage.url, qid, state, instructions))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
 def _criteria_descs(criteria: tuple[DecisionEntryConfig, ...]) -> list[str]:
     return [e.description or e.label for e in criteria]
 
@@ -450,7 +457,7 @@ def _score_decisions_per_result(
         except ProviderError as exc:
             _note_failure(stage, "decisions", exc)
             logger.warning("Decision request failed: %s", exc)
-            return scores
+            continue
         ans = _resolve_score_answer(answers, stage.score_question)
         if ans is None:
             continue
@@ -476,6 +483,8 @@ def _expand_questions(
                 type=qcfg.type,
                 instructions=f"{qcfg.instructions}\nDocument: {doc_text}",
                 criteria=qcfg.criteria,
+                low=qcfg.low,
+                high=qcfg.high,
             )
     return expanded
 
@@ -489,7 +498,10 @@ def _fetch_multi_answers(
     from ._providers import decide
 
     _, _, cache = _caches(cfg)
-    keys = [_decision_key(stage, state, qid) for qid in expanded]
+    keys = [
+        _multi_choice_key(stage, state, qid, expanded[qid].instructions)
+        for qid in expanded
+    ]
     with _CACHE_LOCK:
         cached_vals: list[t.Any] = [cache.get(k) for k in keys]
     if all(v is not None for v in cached_vals):
@@ -502,7 +514,9 @@ def _fetch_multi_answers(
         logger.warning("Decision request failed: %s", exc)
         return None
     for qid, ans in answers.items():
-        key = _decision_key(stage, state, qid)
+        # fall back to plain key if qid not in expanded (defensive)
+        instr = expanded.get(qid).instructions if qid in expanded else ""
+        key = _multi_choice_key(stage, state, qid, instr)
         with _CACHE_LOCK:
             cache[key] = ans
     return answers
