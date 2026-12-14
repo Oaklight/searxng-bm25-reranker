@@ -79,10 +79,12 @@ class SXNGPlugin(Plugin):
 
         neural = sem.score_neural(query, results, cfg)
         bm25 = sem._bm25_scores(query, results, search)
+        decision = sem.score_decisions(query, results, cfg)
         has_neural = any(score is not None for score in neural)
         has_bm25 = bm25 is not None and any(score is not None for score in bm25)
+        has_decision = decision is not None and any(s is not None for s in decision)
 
-        if not has_neural and not has_bm25:
+        if not has_neural and not has_bm25 and not has_decision:
             return
 
         engine_ranking = [
@@ -110,6 +112,15 @@ class SXNGPlugin(Plugin):
                 ]
             )
             weights.append(cfg.fusion.neural_weight)
+
+        if has_decision:
+            lists.append(
+                [
+                    Result(doc_id=str(index), score=float(decision[index]))  # type: ignore
+                    for index in sem.rank_by_score(decision)
+                ]
+            )
+            weights.append(cfg.fusion.decision_weight)
 
         fused = rrf(*lists, k=cfg.fusion.rrf_k, weights=weights)
         fused.sort(key=lambda item: (-item.score, int(item.doc_id)))

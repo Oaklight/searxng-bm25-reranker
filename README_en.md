@@ -16,10 +16,10 @@ optional coordination protocol.
 | Package | Distribution | Plugin id | Signal |
 | --- | --- | --- | --- |
 | [`packages/bm25_reranker`](packages/bm25_reranker) | `searxng-bm25-reranker` | `bm25_reranker` | BM25F text relevance |
-| [`packages/sem_reranker`](packages/sem_reranker) | `searxng-sem-reranker` | `sem_reranker` | Embedding and cross-encoder scores |
+| [`packages/sem_reranker`](packages/sem_reranker) | `searxng-sem-reranker` | `sem_reranker` | Embedding, cross-encoder, and decisions (SystemOne / OpenAI Decisions) |
 
 Both are runtime-dependency-free. The only third-party code is copied into
-`_vendor/` with the [zerodep](https://github.com/Oaklight/zerodep) CLI.
+`_vendor/` with the [zerodep](https://github.com/Oaklight/zerodep) CLI. Wire formats are ported from [llm-rosetta](https://github.com/Oaklight/llm-rosetta) and collected in `packages/sem_reranker/src/searxng_sem_reranker/_rosetta/` — see its README for sync notes.
 
 ## Install
 

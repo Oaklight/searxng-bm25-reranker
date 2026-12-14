@@ -12,6 +12,7 @@ from __future__ import annotations
 __version__ = "0.2.0"
 
 import hashlib
+import math
 import html as html_lib
 import logging
 import re
@@ -20,14 +21,14 @@ import time
 import typing as t
 import urllib.parse
 
-from ._config import Config, StageConfig, load_config
+from ._config import Config, DecisionConfig, DecisionQuestionConfig, StageConfig, load_config
 from ._providers import ProviderError
 from ._providers import embed as embed_texts
 from ._providers import rerank as rerank_documents
 from ._vendor.cache import TTLCache
 from ._vendor.semantic_search import Result, cosine_similarity
 
-__all__ = ["score_neural", "rank_by_score"]
+__all__ = ["score_neural", "rank_by_score", "score_decisions"]
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +39,7 @@ _CJK_RE = re.compile(r"[぀-ヿ㐀-䶿一-鿿豈-﫿가-힯]")
 _CACHE_LOCK = threading.Lock()
 _EMBED_CACHE: TTLCache | None = None
 _RERANK_CACHE: TTLCache | None = None
+_DECISION_CACHE: TTLCache | None = None
 _CACHE_SHAPE: tuple[int, int] | None = None
 
 _STATE_LOCK = threading.Lock()
@@ -189,7 +191,7 @@ def _cached_embeddings(
 ) -> list[list[float] | None]:
     """Embed the query and documents, reusing cached vectors per text."""
     stage = cfg.embedding
-    cache, _ = _caches(cfg)
+    cache, _, _ = _caches(cfg)
     query = _clip(f"{stage.query_prefix}{query}", stage.max_chars, stage.max_tokens)
     clipped = [
         _clip(f"{stage.document_prefix}{text}", stage.max_chars, stage.max_tokens)
@@ -243,7 +245,7 @@ def _cached_rerank(
     documents: list[str],
 ) -> list[float | None]:
     stage = cfg.rerank
-    _, cache = _caches(cfg)
+    _, cache, _ = _caches(cfg)
     query = _clip(query, stage.max_chars, stage.max_tokens)
     keys = [_rerank_key(stage, query, document) for document in documents]
 
@@ -260,16 +262,17 @@ def _cached_rerank(
     return scores
 
 
-def _caches(cfg: Config) -> tuple[TTLCache, TTLCache]:
-    global _EMBED_CACHE, _RERANK_CACHE, _CACHE_SHAPE
+def _caches(cfg: Config) -> tuple[TTLCache, TTLCache, TTLCache]:
+    global _EMBED_CACHE, _RERANK_CACHE, _DECISION_CACHE, _CACHE_SHAPE
 
     shape = (cfg.cache.max_entries, cfg.cache.ttl)
     with _CACHE_LOCK:
-        if _CACHE_SHAPE != shape or _EMBED_CACHE is None or _RERANK_CACHE is None:
+        if _CACHE_SHAPE != shape or _EMBED_CACHE is None or _RERANK_CACHE is None or _DECISION_CACHE is None:
             _EMBED_CACHE = TTLCache(maxsize=shape[0], ttl=shape[1])
             _RERANK_CACHE = TTLCache(maxsize=shape[0], ttl=shape[1])
+            _DECISION_CACHE = TTLCache(maxsize=shape[0], ttl=shape[1])
             _CACHE_SHAPE = shape
-        return _EMBED_CACHE, _RERANK_CACHE
+        return _EMBED_CACHE, _RERANK_CACHE, _DECISION_CACHE
 
 
 def _embedding_key(stage: StageConfig, text: str, query: bool) -> str:
@@ -288,6 +291,198 @@ def _embedding_key(stage: StageConfig, text: str, query: bool) -> str:
 def _rerank_key(stage: StageConfig, query: str, document: str) -> str:
     raw = "\0".join((stage.format, stage.model, stage.url, query, document))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+def _decision_key(stage: DecisionConfig, state: str, qid: str) -> str:
+    raw = "\0".join((stage.format, stage.model, stage.url, qid, state))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _questions_to_rosetta(
+    questions: dict[str, DecisionQuestionConfig],
+) -> dict[str, t.Any]:
+    out: dict[str, t.Any] = {}
+    for qid, qcfg in questions.items():
+        entry: dict[str, t.Any] = {"type": qcfg.type, "instructions": qcfg.instructions}
+        if qcfg.type == "assertion":
+            if qcfg.criteria:
+                if len(qcfg.criteria) == 1 and not qcfg.criteria[0].description:
+                    entry["criteria"] = qcfg.criteria[0].label
+                elif len(qcfg.criteria) == 2:
+                    # gateway expects criteria string; join descriptions or labels
+                    descs = [e.description or e.label for e in qcfg.criteria]
+                    entry["criteria"] = " vs ".join(descs) if all(descs) else qcfg.criteria[0].label
+                else:
+                    descs = [e.description or e.label for e in qcfg.criteria]
+                    entry["criteria"] = "; ".join(descs)
+        elif qcfg.type == "choice":
+            if qcfg.criteria:
+                entry["choices"] = [e.label for e in qcfg.criteria]
+        elif qcfg.type == "score":
+            # Score wire: low/high ints; prefer explicit low/high, fallback to criteria count
+            if qcfg.low is not None and qcfg.high is not None:
+                entry["low"] = qcfg.low
+                entry["high"] = qcfg.high
+            if qcfg.criteria:
+                # keep criteria as description string for gateway
+                descs = [e.description or e.label for e in qcfg.criteria]
+                # if no numeric low/high, synthesize from labels if numeric-ish
+                if "low" not in entry or "high" not in entry:
+                    try:
+                        nums = [float(e.label) for e in qcfg.criteria]
+                        entry["low"] = min(nums)
+                        entry["high"] = max(nums)
+                    except Exception:
+                        pass
+                entry["criteria"] = "; ".join(descs)
+        out[qid] = entry
+    return out
+
+
+def _cached_decision(
+    cfg: Config,
+    state: str,
+    questions: dict[str, DecisionQuestionConfig],
+) -> dict[str, t.Any]:
+    stage = cfg.decisions
+    _, _, cache = _caches(cfg)
+    keys = [_decision_key(stage, state, qid) for qid in questions]
+    with _CACHE_LOCK:
+        cached: list[t.Any] = [cache.get(k) for k in keys]
+    if all(v is not None for v in cached):
+        return {qid: ans for qid, ans in zip(questions.keys(), cached)}
+    from ._providers import decide
+
+    rosetta_questions = _questions_to_rosetta(questions)
+    answers = decide(stage, state, rosetta_questions)
+    for qid, ans in answers.items():
+        key = _decision_key(stage, state, qid)
+        with _CACHE_LOCK:
+            cache[key] = ans
+    return answers
+
+
+def score_decisions(
+    query: str,
+    results: list[t.Any],
+    config: Config | None = None,
+) -> list[float | None]:
+    cfg = config if config is not None else load_config(_settings())
+    if not cfg.decisions.enabled or not _usable(cfg.decisions, "decisions"):
+        return [None] * len(results)
+    if not cfg.decisions.questions:
+        logger.warning("sem_reranker.decisions has no questions; stage skipped")
+        return [None] * len(results)
+    count = len(results)
+    scores: list[float | None] = [None] * count
+    texts = [_text(r) for r in results]
+    if cfg.decisions.mode == "multi_choice":
+        return _score_decisions_multi_choice(query, texts, scores, cfg)
+    else:
+        return _score_decisions_per_result(query, texts, scores, cfg)
+
+
+def _score_decisions_per_result(
+    query: str,
+    texts: list[str],
+    scores: list[float | None],
+    cfg: Config,
+) -> list[float | None]:
+    from ._rosetta.decisions import decisions_score
+
+    stage = cfg.decisions
+    candidates = [i for i, t_ in enumerate(texts) if t_]
+    limit = stage.top_k or len(candidates)
+    candidates = candidates[:limit]
+    if not candidates:
+        return scores
+    for idx in candidates:
+        doc_text = _clip(texts[idx], stage.max_chars, stage.max_tokens)
+        state = f"Query: {query}\nDocument: {doc_text}"
+        state = _clip(state, stage.max_chars, stage.max_tokens)
+        try:
+            answers = _cached_decision(cfg, state, cfg.decisions.questions)
+        except ProviderError as exc:
+            _note_failure(stage, "decisions", exc)
+            logger.warning("Decision request failed: %s", exc)
+            return scores
+        qid = stage.score_question or next(iter(answers.keys()), None) if answers else None
+        if qid is None or qid not in answers:
+            qid = next(iter(answers.keys()), None)
+            if qid is None:
+                continue
+        ans = answers[qid]
+        val = decisions_score(ans)
+        if val is not None and math.isfinite(val):
+            scores[idx] = float(val)
+    return scores
+
+
+def _score_decisions_multi_choice(
+    query: str,
+    texts: list[str],
+    scores: list[float | None],
+    cfg: Config,
+) -> list[float | None]:
+    from ._providers import decide
+    from ._rosetta.decisions import decisions_score
+
+    stage = cfg.decisions
+    candidates = [i for i, t_ in enumerate(texts) if t_]
+    limit = stage.top_k or len(candidates)
+    candidates = candidates[:limit]
+    if not candidates:
+        return scores
+
+    # Build expanded questions
+    expanded: dict[str, DecisionQuestionConfig] = {}
+    idx_to_new_qids: dict[int, list[str]] = {}
+    for idx in candidates:
+        doc_text = _clip(texts[idx], stage.max_chars, stage.max_tokens)
+        for qid, qcfg in cfg.decisions.questions.items():
+            new_qid = f"{idx}_{qid}"
+            augmented = DecisionQuestionConfig(
+                type=qcfg.type,
+                instructions=f"{qcfg.instructions}\nDocument: {doc_text}",
+                criteria=qcfg.criteria,
+            )
+            expanded[new_qid] = augmented
+            idx_to_new_qids.setdefault(idx, []).append(new_qid)
+
+    state = _clip(query, stage.max_chars, stage.max_tokens)
+    _, _, cache = _caches(cfg)
+    keys = [_decision_key(stage, state, qid) for qid in expanded]
+    with _CACHE_LOCK:
+        cached_vals: list[t.Any] = [cache.get(k) for k in keys]
+    if all(v is not None for v in cached_vals):
+        answers = {qid: ans for qid, ans in zip(expanded.keys(), cached_vals)}
+    else:
+        rosetta_questions = _questions_to_rosetta(expanded)
+        try:
+            answers = decide(stage, state, rosetta_questions)
+        except ProviderError as exc:
+            _note_failure(stage, "decisions", exc)
+            logger.warning("Decision request failed: %s", exc)
+            return scores
+        for qid, ans in answers.items():
+            key = _decision_key(stage, state, qid)
+            with _CACHE_LOCK:
+                cache[key] = ans
+
+    # Resolve score question
+    orig_qids = list(cfg.decisions.questions.keys())
+    target_qid_base = stage.score_question if stage.score_question in cfg.decisions.questions else (orig_qids[0] if orig_qids else None)
+    if target_qid_base is None:
+        return scores
+    for idx in candidates:
+        new_qid = f"{idx}_{target_qid_base}"
+        ans = answers.get(new_qid)
+        if ans is None:
+            continue
+        val = decisions_score(ans)
+        if val is not None and math.isfinite(val):
+            scores[idx] = float(val)
+    return scores
+
 
 
 def _usable(stage: StageConfig, name: str) -> bool:
