@@ -29,7 +29,7 @@ from ._tokenizer import cjk_tokenize
 from ._vendor.sparse_search import Result as SparseResult
 from ._vendor.sparse_search import SparseIndex, rrf
 
-__version__ = "0.4.0"
+__version__ = "0.4.1"
 
 __all__ = [
     "DEFAULTS",
