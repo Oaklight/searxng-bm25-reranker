@@ -320,13 +320,22 @@ def _parse_one_answer(raw: dict[str, t.Any], ir_type: str) -> dict[str, t.Any]:
 
 
 def _fill_assertion_fields(ans: dict[str, t.Any], raw: dict[str, t.Any]) -> None:
-    if "value" in raw:
-        ans["value"] = bool(raw["value"])
-    if "probability" in raw:
+    if "noul" in raw:
         try:
-            ans["probability"] = float(raw["probability"])
+            prob = float(raw["noul"])
         except (TypeError, ValueError):
-            pass
+            prob = None
+        if prob is not None:
+            ans["probability"] = prob
+            ans["value"] = prob >= 0.5
+    else:
+        if "value" in raw:
+            ans["value"] = bool(raw["value"])
+        if "probability" in raw:
+            try:
+                ans["probability"] = float(raw["probability"])
+            except (TypeError, ValueError):
+                pass
     if "reasoning" in raw:
         ans["reasoning"] = raw["reasoning"]
     if "legend" in raw:

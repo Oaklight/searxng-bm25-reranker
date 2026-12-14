@@ -157,7 +157,7 @@ def test_openai_choice_has_choices_and_score_has_levels():
 
 def test_parse_systemone_and_openai_responses():
     payload_sys = {
-        "answers": {"relevance": {"type": "noul", "value": True, "probability": 0.9}},
+        "answers": {"relevance": {"type": "noul", "noul": 0.9}},
         "model": "m",
     }
     ans = parse_decision("systemone", payload_sys, ["relevance"])
