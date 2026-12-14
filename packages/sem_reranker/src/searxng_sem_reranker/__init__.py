@@ -24,6 +24,7 @@ import urllib.parse
 from ._config import (
     Config,
     DecisionConfig,
+    DecisionEntryConfig,
     DecisionQuestionConfig,
     StageConfig,
     load_config,
@@ -304,9 +305,52 @@ def _rerank_key(stage: StageConfig, query: str, document: str) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-def _decision_key(stage: DecisionConfig, state: str, qid: str) -> str:
+def _decision_key(stage: StageConfig | DecisionConfig, state: str, qid: str) -> str:
     raw = "\0".join((stage.format, stage.model, stage.url, qid, state))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _criteria_descs(criteria: tuple[DecisionEntryConfig, ...]) -> list[str]:
+    return [e.description or e.label for e in criteria]
+
+
+def _rosetta_assertion_entry(
+    qcfg: DecisionQuestionConfig, entry: dict[str, t.Any]
+) -> None:
+    if not qcfg.criteria:
+        return
+    if len(qcfg.criteria) == 1 and not qcfg.criteria[0].description:
+        entry["criteria"] = qcfg.criteria[0].label
+        return
+    if len(qcfg.criteria) == 2:
+        descs = _criteria_descs(qcfg.criteria)
+        entry["criteria"] = " vs ".join(descs) if all(descs) else qcfg.criteria[0].label
+        return
+    entry["criteria"] = "; ".join(_criteria_descs(qcfg.criteria))
+
+
+def _rosetta_choice_entry(
+    qcfg: DecisionQuestionConfig, entry: dict[str, t.Any]
+) -> None:
+    if qcfg.criteria:
+        entry["choices"] = [e.label for e in qcfg.criteria]
+
+
+def _rosetta_score_entry(qcfg: DecisionQuestionConfig, entry: dict[str, t.Any]) -> None:
+    if qcfg.low is not None and qcfg.high is not None:
+        entry["low"] = qcfg.low
+        entry["high"] = qcfg.high
+    if not qcfg.criteria:
+        return
+    descs = _criteria_descs(qcfg.criteria)
+    if "low" not in entry or "high" not in entry:
+        try:
+            nums = [float(e.label) for e in qcfg.criteria]
+            entry["low"] = min(nums)
+            entry["high"] = max(nums)
+        except Exception:
+            pass
+    entry["criteria"] = "; ".join(descs)
 
 
 def _questions_to_rosetta(
@@ -316,38 +360,11 @@ def _questions_to_rosetta(
     for qid, qcfg in questions.items():
         entry: dict[str, t.Any] = {"type": qcfg.type, "instructions": qcfg.instructions}
         if qcfg.type == "assertion":
-            if qcfg.criteria:
-                if len(qcfg.criteria) == 1 and not qcfg.criteria[0].description:
-                    entry["criteria"] = qcfg.criteria[0].label
-                elif len(qcfg.criteria) == 2:
-                    # service expects criteria string; join descriptions or labels
-                    descs = [e.description or e.label for e in qcfg.criteria]
-                    entry["criteria"] = (
-                        " vs ".join(descs) if all(descs) else qcfg.criteria[0].label
-                    )
-                else:
-                    descs = [e.description or e.label for e in qcfg.criteria]
-                    entry["criteria"] = "; ".join(descs)
+            _rosetta_assertion_entry(qcfg, entry)
         elif qcfg.type == "choice":
-            if qcfg.criteria:
-                entry["choices"] = [e.label for e in qcfg.criteria]
+            _rosetta_choice_entry(qcfg, entry)
         elif qcfg.type == "score":
-            # Score wire: low/high ints; prefer explicit low/high, fallback to criteria count
-            if qcfg.low is not None and qcfg.high is not None:
-                entry["low"] = qcfg.low
-                entry["high"] = qcfg.high
-            if qcfg.criteria:
-                # keep criteria as description string for service
-                descs = [e.description or e.label for e in qcfg.criteria]
-                # if no numeric low/high, synthesize from labels if numeric-ish
-                if "low" not in entry or "high" not in entry:
-                    try:
-                        nums = [float(e.label) for e in qcfg.criteria]
-                        entry["low"] = min(nums)
-                        entry["high"] = max(nums)
-                    except Exception:
-                        pass
-                entry["criteria"] = "; ".join(descs)
+            _rosetta_score_entry(qcfg, entry)
         out[qid] = entry
     return out
 
@@ -395,6 +412,23 @@ def score_decisions(
         return _score_decisions_per_result(query, texts, scores, cfg)
 
 
+def _select_candidates(texts: list[str], top_k: int) -> list[int]:
+    cands = [i for i, t_ in enumerate(texts) if t_]
+    lim = top_k or len(cands)
+    return cands[:lim]
+
+
+def _resolve_score_answer(
+    answers: dict[str, t.Any], score_question: str
+) -> t.Any | None:
+    qid = score_question or next(iter(answers.keys()), None) if answers else None
+    if qid is None or qid not in answers:
+        qid = next(iter(answers.keys()), None)
+        if qid is None:
+            return None
+    return answers[qid]
+
+
 def _score_decisions_per_result(
     query: str,
     texts: list[str],
@@ -404,9 +438,7 @@ def _score_decisions_per_result(
     from ._rosetta.decisions import decisions_score
 
     stage = cfg.decisions
-    candidates = [i for i, t_ in enumerate(texts) if t_]
-    limit = stage.top_k or len(candidates)
-    candidates = candidates[:limit]
+    candidates = _select_candidates(texts, stage.top_k)
     if not candidates:
         return scores
     for idx in candidates:
@@ -419,85 +451,7 @@ def _score_decisions_per_result(
             _note_failure(stage, "decisions", exc)
             logger.warning("Decision request failed: %s", exc)
             return scores
-        qid = (
-            stage.score_question or next(iter(answers.keys()), None)
-            if answers
-            else None
-        )
-        if qid is None or qid not in answers:
-            qid = next(iter(answers.keys()), None)
-            if qid is None:
-                continue
-        ans = answers[qid]
-        val = decisions_score(ans)
-        if val is not None and math.isfinite(val):
-            scores[idx] = float(val)
-    return scores
-
-
-def _score_decisions_multi_choice(
-    query: str,
-    texts: list[str],
-    scores: list[float | None],
-    cfg: Config,
-) -> list[float | None]:
-    from ._providers import decide
-    from ._rosetta.decisions import decisions_score
-
-    stage = cfg.decisions
-    candidates = [i for i, t_ in enumerate(texts) if t_]
-    limit = stage.top_k or len(candidates)
-    candidates = candidates[:limit]
-    if not candidates:
-        return scores
-
-    # Build expanded questions
-    expanded: dict[str, DecisionQuestionConfig] = {}
-    idx_to_new_qids: dict[int, list[str]] = {}
-    for idx in candidates:
-        doc_text = _clip(texts[idx], stage.max_chars, stage.max_tokens)
-        for qid, qcfg in cfg.decisions.questions.items():
-            new_qid = f"{idx}_{qid}"
-            augmented = DecisionQuestionConfig(
-                type=qcfg.type,
-                instructions=f"{qcfg.instructions}\nDocument: {doc_text}",
-                criteria=qcfg.criteria,
-            )
-            expanded[new_qid] = augmented
-            idx_to_new_qids.setdefault(idx, []).append(new_qid)
-
-    state = _clip(query, stage.max_chars, stage.max_tokens)
-    _, _, cache = _caches(cfg)
-    keys = [_decision_key(stage, state, qid) for qid in expanded]
-    with _CACHE_LOCK:
-        cached_vals: list[t.Any] = [cache.get(k) for k in keys]
-    if all(v is not None for v in cached_vals):
-        answers = {qid: ans for qid, ans in zip(expanded.keys(), cached_vals)}
-    else:
-        rosetta_questions = _questions_to_rosetta(expanded)
-        try:
-            answers = decide(stage, state, rosetta_questions)
-        except ProviderError as exc:
-            _note_failure(stage, "decisions", exc)
-            logger.warning("Decision request failed: %s", exc)
-            return scores
-        for qid, ans in answers.items():
-            key = _decision_key(stage, state, qid)
-            with _CACHE_LOCK:
-                cache[key] = ans
-
-    # Resolve score question
-    orig_qids = list(cfg.decisions.questions.keys())
-    target_qid_base = (
-        stage.score_question
-        if stage.score_question in cfg.decisions.questions
-        else (orig_qids[0] if orig_qids else None)
-    )
-    if target_qid_base is None:
-        return scores
-    for idx in candidates:
-        new_qid = f"{idx}_{target_qid_base}"
-        ans = answers.get(new_qid)
+        ans = _resolve_score_answer(answers, stage.score_question)
         if ans is None:
             continue
         val = decisions_score(ans)
@@ -506,7 +460,92 @@ def _score_decisions_multi_choice(
     return scores
 
 
-def _usable(stage: StageConfig, name: str) -> bool:
+def _expand_questions(
+    candidates: list[int],
+    texts: list[str],
+    questions: dict[str, DecisionQuestionConfig],
+    max_chars: int,
+    max_tokens: int,
+) -> dict[str, DecisionQuestionConfig]:
+    expanded: dict[str, DecisionQuestionConfig] = {}
+    for idx in candidates:
+        doc_text = _clip(texts[idx], max_chars, max_tokens)
+        for qid, qcfg in questions.items():
+            new_qid = f"{idx}_{qid}"
+            expanded[new_qid] = DecisionQuestionConfig(
+                type=qcfg.type,
+                instructions=f"{qcfg.instructions}\nDocument: {doc_text}",
+                criteria=qcfg.criteria,
+            )
+    return expanded
+
+
+def _fetch_multi_answers(
+    cfg: Config,
+    stage: DecisionConfig,
+    state: str,
+    expanded: dict[str, DecisionQuestionConfig],
+) -> dict[str, t.Any] | None:
+    from ._providers import decide
+
+    _, _, cache = _caches(cfg)
+    keys = [_decision_key(stage, state, qid) for qid in expanded]
+    with _CACHE_LOCK:
+        cached_vals: list[t.Any] = [cache.get(k) for k in keys]
+    if all(v is not None for v in cached_vals):
+        return {qid: ans for qid, ans in zip(expanded.keys(), cached_vals)}
+    rosetta_questions = _questions_to_rosetta(expanded)
+    try:
+        answers = decide(stage, state, rosetta_questions)
+    except ProviderError as exc:
+        _note_failure(stage, "decisions", exc)
+        logger.warning("Decision request failed: %s", exc)
+        return None
+    for qid, ans in answers.items():
+        key = _decision_key(stage, state, qid)
+        with _CACHE_LOCK:
+            cache[key] = ans
+    return answers
+
+
+def _score_decisions_multi_choice(
+    query: str,
+    texts: list[str],
+    scores: list[float | None],
+    cfg: Config,
+) -> list[float | None]:
+    from ._rosetta.decisions import decisions_score
+
+    stage = cfg.decisions
+    candidates = _select_candidates(texts, stage.top_k)
+    if not candidates:
+        return scores
+    expanded = _expand_questions(
+        candidates, texts, cfg.decisions.questions, stage.max_chars, stage.max_tokens
+    )
+    state = _clip(query, stage.max_chars, stage.max_tokens)
+    answers = _fetch_multi_answers(cfg, stage, state, expanded)
+    if answers is None:
+        return scores
+    orig_qids = list(cfg.decisions.questions.keys())
+    target = (
+        stage.score_question
+        if stage.score_question in cfg.decisions.questions
+        else (orig_qids[0] if orig_qids else None)
+    )
+    if target is None:
+        return scores
+    for idx in candidates:
+        ans = answers.get(f"{idx}_{target}")
+        if ans is None:
+            continue
+        val = decisions_score(ans)
+        if val is not None and math.isfinite(val):
+            scores[idx] = float(val)
+    return scores
+
+
+def _usable(stage: StageConfig | DecisionConfig, name: str) -> bool:
     if not stage.enabled:
         return False
 
@@ -549,14 +588,16 @@ def _usable(stage: StageConfig, name: str) -> bool:
     return True
 
 
-def _stage_fingerprint(stage: StageConfig) -> str:
+def _stage_fingerprint(stage: StageConfig | DecisionConfig) -> str:
     """Identify one stage configuration, including a changed key."""
     key_hash = hashlib.sha256(stage.resolve_key().encode("utf-8")).hexdigest()
     raw = "\0".join((stage.format, stage.url, stage.model, stage.api_key_env, key_hash))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-def _note_failure(stage: StageConfig, name: str, exc: ProviderError) -> None:
+def _note_failure(
+    stage: StageConfig | DecisionConfig, name: str, exc: ProviderError
+) -> None:
     """Disable a stage after a configuration error (bad key, URL, or model)."""
     if exc.retryable:
         return
