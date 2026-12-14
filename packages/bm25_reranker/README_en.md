@@ -226,12 +226,17 @@ This package lives in the `searxng_rerankers` monorepo:
 packages/bm25_reranker/
 ├── pyproject.toml
 ├── src/searxng_bm25_reranker/
-│   ├── __init__.py          # SXNGPlugin, post_search, public scoring helpers
+│   ├── __init__.py          # Scoring core, lazy SXNGPlugin export, public helpers
+│   ├── _plugin.py           # SXNGPlugin, post_search, rerank pipeline
+│   ├── _settings.py         # Settings access and tuning defaults (SearXNG optional)
+│   ├── _positions.py        # Position rewriting helpers
+│   ├── _gate.py             # Escalation gate for the neural hybrid
 │   ├── _tokenizer.py        # CJK-aware tokenizer (unigram + bigram)
 │   └── _vendor/
 │       └── sparse_search.py # BM25 engine from zerodep (vendored)
 └── tests/
     ├── test_rerank.py
+    ├── test_gate.py
     ├── test_stress_bm25.py
     ├── test_tokenizer.py
     └── test_url_priority.py
