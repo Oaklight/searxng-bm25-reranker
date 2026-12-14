@@ -58,7 +58,7 @@ bm25_reranker:
   url_weight: 0.5
 
 sem_reranker:
-  # Both stages are optional and off by default.  Point the URLs at a vLLM
+  # All three stages (embedding, rerank, decisions) are optional and off by default.  Point the URLs at a vLLM
   # or llama.cpp server on the host, then set enabled: true.
   embedding:
     enabled: false
@@ -75,6 +75,29 @@ sem_reranker:
     api_key_env: ""
     top_k: 10
     timeout_ms: 3000
+
+  # Decisions stage: two native decision APIs via llm-rosetta
+  # Wire formats via llm-rosetta -> collected in _rosetta/ (systemone / openai_decisions)
+  # See packages/sem_reranker/src/searxng_sem_reranker/_rosetta/README.md
+  decisions:
+    enabled: false
+    format: systemone              # systemone | openai_decisions
+    url: http://host.docker.internal:8002/v1/decisions
+    model: Jev-2-mini              # or gpt-6-luna for openai_decisions
+    api_key_env: ""
+    mode: per_result               # per_result | multi_choice
+    top_k: 10
+    timeout_ms: 5000
+    score_question: relevance
+    questions:
+      relevance:
+        type: assertion
+        instructions: "Is this document relevant to the query?"
+        criteria:
+          - label: false
+            description: "not relevant"
+          - label: true
+            description: "relevant"
 
 rerankers:
   coordinator: bm25_reranker

@@ -9,11 +9,13 @@
 [![SearXNG](https://img.shields.io/badge/SearXNG-plugin-orange.svg)](https://github.com/searxng/searxng)
 [![Docker](https://img.shields.io/docker/pulls/oaklight/searxng?label=Docker%20pulls)](https://hub.docker.com/r/oaklight/searxng)
 
+> Wire formats via **[llm-rosetta](https://github.com/Oaklight/llm-rosetta)** — 统一的 embeddings / rerank / decisions 适配器。见 [`_rosetta/` 说明](src/searxng_sem_reranker/_rosetta/README.md)。
+
 SearXNG 外部插件。它用远程向量模型、远程交叉编码器，或两者同时，对搜索结果重排序。模型托管与 SearXNG 进程分离：插件只需要 API 地址、密钥和模型名。
 
-- **两个独立阶段** — 向量相似度与交叉编码器重排序；默认都关闭。
-- **多种 API 格式** — 支持 OpenAI、Cohere、Jina、Voyage 的请求与响应格式。
-- **无运行时依赖** — HTTP、缓存、重试、余弦相似度和 RRF 都来自复制到本地的 [zerodep](https://github.com/Oaklight/zerodep) 模块。
+- **三个独立阶段** — 向量、重排序与决策（SystemOne / OpenAI Decisions）；默认都关闭。
+- **三类模型家族（via llm-rosetta）** — 向量（`openai`/`cohere`/`jina`/`voyage`）、重排序（`jina`/`cohere`/`voyage`）与决策（`systemone`/`openai_decisions`）。所有 payload 形状均移植自 [llm-rosetta](https://github.com/Oaklight/llm-rosetta)，收录于 `src/searxng_sem_reranker/_rosetta/`，同步说明见其 [README](src/searxng_sem_reranker/_rosetta/README.md)。
+- **无运行时依赖** — HTTP、缓存、重试、余弦相似度和 RRF 来自复制到本地的 [zerodep](https://github.com/Oaklight/zerodep) 模块；wire 格式来自 [llm-rosetta](https://github.com/Oaklight/llm-rosetta)。
 - **安全回退** — 非法或空的 stage 配置会被跳过；提供方报错时保留原来的排序。
 - **可单独使用，也可与 `bm25_reranker` 协同** — 由一个协调者融合引擎顺序、BM25 和向量分数。
 
@@ -45,7 +47,7 @@ sem_reranker:
 
 ## 配置
 
-两个阶段都是可选的，默认都关闭。可以只启用一个，也可以两个都启用。
+三个阶段——向量、重排序与决策——均为可选，默认都关闭。可按需启用任意组合。
 
 ```yaml
 sem_reranker:
@@ -74,6 +76,22 @@ sem_reranker:
     weight: 1.0
     max_chars: 4000
     timeout_ms: 3000
+
+  decisions:
+    enabled: false                 # 可选；设为 true 启用此阶段
+    format: systemone              # systemone | openai_decisions
+    url: http://localhost:8000/v1/decisions
+    model: SystemOne/value-gpt-5-mini  # 或 openai/gpt-4o-mini（openai_decisions）
+    api_key_env: ""
+    api_key: ""
+    mode: per_result               # per_result | multi_choice
+    questions:                     # {id, question, choices?} 列表
+      - id: relevance
+        question: "Is this result relevant to the query?"
+        choices: ["yes", "no"]
+    weight: 1.0
+    max_chars: 4000
+    timeout_ms: 5000
 
   fusion:
     rrf_k: 20
@@ -151,8 +169,22 @@ sem_reranker:
 | jina | rerank | `model`、`query`、`documents`、`top_n` | `results[].{index,relevance_score}` |
 | cohere | rerank | `model`、`query`、`documents`、`top_n` | `results[].{index,relevance_score}` |
 | voyage | rerank | `model`、`query`、`documents`、`top_k` | `data[].{index,relevance_score}` |
+| systemone | decisions | `model`、`state`、`questions` | `answers[].{noul,probabilities}` |
+| openai_decisions | decisions | `model`、`input`、`questions` | `answers[].{predicate,choices}` |
 
-同一个 `format` 可用于使用相同格式的自建网关。把 `url` 指向网关端点。
+同一个 `format` 可用于使用相同格式的自建网关——包括 [llm-rosetta 网关](https://github.com/Oaklight/llm-rosetta)本身。把 `url` 指向网关端点。
+
+### Wire-format 来源（`_rosetta`）
+
+所有 wire 格式收录于 `src/searxng_sem_reranker/_rosetta/`，每个文件头部注明其在 [llm-rosetta](https://github.com/Oaklight/llm-rosetta) 中的上游来源：
+
+| 文件 | 上游 | 家族 |
+| --- | --- | --- |
+| `embeddings.py` | `llm_rosetta/adapters/embeddings.py` | embeddings |
+| `rerank.py` | `llm_rosetta/adapters/rerank.py` | rerank |
+| `decisions.py` | `llm_rosetta/adapters/decisions.py` | decisions |
+
+每个文件头部记录上游 commit 与同步日期。更新时，从 llm-rosetta 重新移植对应 adapter，并更新 [`_rosetta/README.md`](src/searxng_sem_reranker/_rosetta/README.md) 中的来源说明。
 
 ## 与 `bm25_reranker` 协同
 
