@@ -14,7 +14,13 @@ fidelity but no image handling is performed.
 from __future__ import annotations
 
 import json
+import sys
 import typing as t
+
+if sys.version_info >= (3, 11):
+    from typing import Required
+else:
+    from typing_extensions import Required
 
 from .embeddings import ProviderError  # canonical — single class for isinstance checks
 
@@ -28,19 +34,19 @@ DECISION_FORMATS: frozenset[str] = frozenset({"systemone", "openai_decisions"})
 
 # Question types
 class AssertionQuestion(t.TypedDict, total=False):
-    type: t.Required[str]  # "assertion"
+    type: Required[str]  # "assertion"
     instructions: str
     criteria: str
 
 
 class ChoiceQuestion(t.TypedDict, total=False):
-    type: t.Required[str]  # "choice"
+    type: Required[str]  # "choice"
     instructions: str
     choices: list[str]
 
 
 class ScoreQuestion(t.TypedDict, total=False):
-    type: t.Required[str]  # "score"
+    type: Required[str]  # "score"
     instructions: str
     low: float
     high: float
@@ -53,14 +59,14 @@ DecisionEntry = t.Any  # alias for a single DecisionQuestion value
 
 # Answer types
 class AssertionAnswer(t.TypedDict, total=False):
-    type: t.Required[str]  # "assertion"
+    type: Required[str]  # "assertion"
     value: bool
     probability: float
     reasoning: str
 
 
 class ChoiceAnswer(t.TypedDict, total=False):
-    type: t.Required[str]  # "choice"
+    type: Required[str]  # "choice"
     choice: str
     confidence: float
     probabilities: dict[str, float]
@@ -68,14 +74,14 @@ class ChoiceAnswer(t.TypedDict, total=False):
 
 
 class ScoreAnswer(t.TypedDict, total=False):
-    type: t.Required[str]  # "score"
+    type: Required[str]  # "score"
     score: float
     confidence: float
     reasoning: str
 
 
 class RefusalAnswer(t.TypedDict, total=False):
-    type: t.Required[str]  # "refusal"
+    type: Required[str]  # "refusal"
     reason: str
 
 
@@ -134,7 +140,7 @@ def decision_body(
     raise ProviderError(f"unknown decision format: {fmt}")
 
 
-def _systemone_question_entry(q: dict[str, t.Any]) -> dict[str, t.Any]:
+def _systemone_question_entry(q: t.Mapping[str, t.Any]) -> dict[str, t.Any]:
     qtype = q.get("type", "")
     wire_type = SYSTEMONE_IR_TO_WIRE_TYPE.get(qtype, qtype)
     entry: dict[str, t.Any] = {"type": wire_type}
@@ -145,7 +151,7 @@ def _systemone_question_entry(q: dict[str, t.Any]) -> dict[str, t.Any]:
 
 
 def _fill_systemone_criteria(
-    entry: dict[str, t.Any], q: dict[str, t.Any], qtype: str
+    entry: dict[str, t.Any], q: t.Mapping[str, t.Any], qtype: str
 ) -> None:
     if qtype == "assertion" and "criteria" in q:
         entry["criteria"] = q["criteria"]
@@ -185,7 +191,7 @@ def _systemone_body(
 
 
 def _build_openai_entry(
-    entry: dict[str, t.Any], q: dict[str, t.Any], qtype: str
+    entry: dict[str, t.Any], q: t.Mapping[str, t.Any], qtype: str
 ) -> None:
     if "instructions" in q:
         entry["instructions"] = q["instructions"]
@@ -199,7 +205,7 @@ def _build_openai_entry(
         _fill_openai_levels(entry, q)
 
 
-def _fill_openai_choices(entry: dict[str, t.Any], q: dict[str, t.Any]) -> None:
+def _fill_openai_choices(entry: dict[str, t.Any], q: t.Mapping[str, t.Any]) -> None:
     if "choices" in q:
         ch = q["choices"]
         if ch and isinstance(ch[0], dict):
@@ -220,7 +226,7 @@ def _fill_openai_choices(entry: dict[str, t.Any], q: dict[str, t.Any]) -> None:
         entry["choices"] = [crit]
 
 
-def _fill_openai_levels(entry: dict[str, t.Any], q: dict[str, t.Any]) -> None:
+def _fill_openai_levels(entry: dict[str, t.Any], q: t.Mapping[str, t.Any]) -> None:
     if "low" in q and "high" in q:
         entry["levels"] = [q["low"], q["high"]]
         return
@@ -376,7 +382,7 @@ def _parse_systemone(
             continue
         wire_type = raw.get("type", "")
         ir_type = SYSTEMONE_WIRE_TO_IR_TYPE.get(wire_type, wire_type)
-        result[qid] = _parse_one_answer(raw, ir_type)  # type: ignore[assignment]
+        result[qid] = _parse_one_answer(raw, ir_type)  # ty: ignore[invalid-assignment]
     return result
 
 
@@ -407,7 +413,7 @@ def _parse_openai_decisions(
             ir_type = "assertion"
         else:
             ir_type = wire_type
-        result[qid] = _parse_one_answer(raw, ir_type)  # type: ignore[assignment]
+        result[qid] = _parse_one_answer(raw, ir_type)  # ty: ignore[invalid-assignment]
     return result
 
 

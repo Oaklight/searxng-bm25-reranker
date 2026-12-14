@@ -39,4 +39,4 @@ max-complexity = 15
 [tool.complexipy]
 paths = ["packages"]
 max-complexity-allowed = 15
-exclude = ["**/_vendor/*"]
+exclude = ["**/_vendor/*", "**/test_live_*.py"]
