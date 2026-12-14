@@ -18,6 +18,7 @@ EMBED_FORMATS: frozenset[str] = frozenset({"openai", "cohere", "jina", "voyage"}
 # Request builders  (ported from llm-rosetta converters/embeddings/*.py)
 # ---------------------------------------------------------------------------
 
+
 def embedding_body(stage: t.Any, texts: list[str], query: bool) -> dict:
     """Build an embedding request body for ``stage.format``."""
     fmt = stage.format
@@ -55,6 +56,7 @@ def embedding_body(stage: t.Any, texts: list[str], query: bool) -> dict:
 # ---------------------------------------------------------------------------
 # Response parsers
 # ---------------------------------------------------------------------------
+
 
 class ProviderError(Exception):
     """A provider request failed; the caller keeps the previous ranking."""

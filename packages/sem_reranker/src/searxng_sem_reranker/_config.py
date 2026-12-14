@@ -51,6 +51,7 @@ class DecisionEntryConfig:
     label: str
     description: str = ""
 
+
 @dataclass(frozen=True)
 class DecisionQuestionConfig:
     type: str  # "assertion" | "choice" | "score"
@@ -58,6 +59,7 @@ class DecisionQuestionConfig:
     criteria: tuple[DecisionEntryConfig, ...] = ()
     low: float | None = None
     high: float | None = None
+
 
 @dataclass(frozen=True)
 class DecisionConfig:
@@ -171,7 +173,9 @@ def _fusion(raw: t.Any) -> FusionConfig:
         neural_weight=_float(
             raw.get("neural_weight"), 1.0, 0.0, "fusion.neural_weight"
         ),
-        decision_weight=_float(raw.get("decision_weight"), 1.0, 0.0, "fusion.decision_weight"),
+        decision_weight=_float(
+            raw.get("decision_weight"), 1.0, 0.0, "fusion.decision_weight"
+        ),
     )
 
 
@@ -202,23 +206,32 @@ def _decisions(raw: t.Any) -> DecisionConfig:
         timeout_ms=_int(raw.get("timeout_ms"), 3000, 1, "decisions.timeout_ms"),
         mode=mode,
         questions=_questions(raw.get("questions")),
-        score_question=_string(raw.get("score_question"), "", "decisions.score_question"),
+        score_question=_string(
+            raw.get("score_question"), "", "decisions.score_question"
+        ),
     )
+
 
 def _questions(raw: t.Any) -> dict[str, DecisionQuestionConfig]:
     if not isinstance(raw, t.Mapping):
         if raw is not None:
-            logger.warning("sem_reranker.decisions.questions=%r is not a mapping; using {}", raw)
+            logger.warning(
+                "sem_reranker.decisions.questions=%r is not a mapping; using {}", raw
+            )
         return {}
     out: dict[str, DecisionQuestionConfig] = {}
     for key, value in raw.items():
         if not isinstance(key, str) or not key:
-            logger.warning("sem_reranker.decisions.questions key %r is not a non-empty string; skipping", key)
+            logger.warning(
+                "sem_reranker.decisions.questions key %r is not a non-empty string; skipping",
+                key,
+            )
             continue
         q = _question_entry(value, f"decisions.questions.{key}")
         if q is not None:
             out[key] = q
     return out
+
 
 def _question_entry(raw: t.Any, name: str) -> DecisionQuestionConfig | None:
     if not isinstance(raw, t.Mapping):
@@ -226,11 +239,17 @@ def _question_entry(raw: t.Any, name: str) -> DecisionQuestionConfig | None:
         return None
     qtype = raw.get("type")
     if qtype not in ("assertion", "choice", "score"):
-        logger.warning("sem_reranker.%s.type=%r is not one of assertion, choice, score; skipping", name, qtype)
+        logger.warning(
+            "sem_reranker.%s.type=%r is not one of assertion, choice, score; skipping",
+            name,
+            qtype,
+        )
         return None
     instructions = raw.get("instructions")
     if not isinstance(instructions, str) or not instructions.strip():
-        logger.warning("sem_reranker.%s.instructions is missing or empty; skipping", name)
+        logger.warning(
+            "sem_reranker.%s.instructions is missing or empty; skipping", name
+        )
         return None
     # support 'choices' alias for criteria (live test uses choices for type=choice)
     criteria_raw = raw.get("criteria")
@@ -241,37 +260,56 @@ def _question_entry(raw: t.Any, name: str) -> DecisionQuestionConfig | None:
         # store as criteria string via a single entry with that string as label? Instead keep as one entry
         # but _questions_to_rosetta will emit it as string; handle via special marker: empty description
         # Use DecisionEntryConfig with label=criteria string
-        criteria: list[DecisionEntryConfig] = [DecisionEntryConfig(label=criteria_raw, description="")]
+        criteria: list[DecisionEntryConfig] = [
+            DecisionEntryConfig(label=criteria_raw, description="")
+        ]
     elif criteria_raw is not None:
         criteria = []
         if not isinstance(criteria_raw, list):
-            logger.warning("sem_reranker.%s.criteria=%r is not a list; ignoring", name, criteria_raw)
+            logger.warning(
+                "sem_reranker.%s.criteria=%r is not a list; ignoring",
+                name,
+                criteria_raw,
+            )
         else:
             for idx, entry in enumerate(criteria_raw):
                 if isinstance(entry, str):
                     criteria.append(DecisionEntryConfig(label=entry, description=""))
                     continue
                 if not isinstance(entry, t.Mapping):
-                    logger.warning("sem_reranker.%s.criteria[%d]=%r is not a mapping; skipping", name, idx, entry)
+                    logger.warning(
+                        "sem_reranker.%s.criteria[%d]=%r is not a mapping; skipping",
+                        name,
+                        idx,
+                        entry,
+                    )
                     continue
                 label = entry.get("label")
                 if label is None:
                     # allow plain value for string-choice shape {"value": ...}
                     label = entry.get("value") or entry.get("name")
                 if label is None:
-                    logger.warning("sem_reranker.%s.criteria[%d] has no label; skipping", name, idx)
+                    logger.warning(
+                        "sem_reranker.%s.criteria[%d] has no label; skipping", name, idx
+                    )
                     continue
                 label_str = str(label)
                 desc = entry.get("description", "")
                 if desc is not None and not isinstance(desc, str):
                     desc = str(desc)
-                criteria.append(DecisionEntryConfig(label=label_str, description=desc or ""))
+                criteria.append(
+                    DecisionEntryConfig(label=label_str, description=desc or "")
+                )
     else:
         criteria = []
     # validate per type
     if qtype == "assertion" and len(criteria) not in (0, 2):
         if criteria:
-            logger.warning("sem_reranker.%s: assertion criteria should be 0 or 2 entries, got %d; keeping", name, len(criteria))
+            logger.warning(
+                "sem_reranker.%s: assertion criteria should be 0 or 2 entries, got %d; keeping",
+                name,
+                len(criteria),
+            )
     if qtype in ("choice", "score") and len(criteria) == 0:
         logger.warning("sem_reranker.%s: %s needs criteria; skipping", name, qtype)
         return None
@@ -285,7 +323,13 @@ def _question_entry(raw: t.Any, name: str) -> DecisionQuestionConfig | None:
         high_v: float | None = float(high) if high is not None else None
     except (TypeError, ValueError):
         high_v = None
-    return DecisionQuestionConfig(type=qtype, instructions=instructions, criteria=tuple(criteria), low=low_v, high=high_v)
+    return DecisionQuestionConfig(
+        type=qtype,
+        instructions=instructions,
+        criteria=tuple(criteria),
+        low=low_v,
+        high=high_v,
+    )
 
 
 def _bool(raw: t.Any, default: bool, name: str) -> bool:

@@ -23,6 +23,7 @@ DECISION_FORMATS: frozenset[str] = frozenset({"systemone", "openai_decisions"})
 # Decision IR — ported from llm_rosetta/ir/model/decision.py
 # ---------------------------------------------------------------------------
 
+
 # Question types
 class AssertionQuestion(t.TypedDict, total=False):
     type: t.Required[str]  # "assertion"
@@ -101,7 +102,9 @@ SYSTEMONE_IR_TO_WIRE_TYPE: dict[str, str] = {
     "choice": "choice",
     "score": "score",
 }
-SYSTEMONE_WIRE_TO_IR_TYPE: dict[str, str] = {v: k for k, v in SYSTEMONE_IR_TO_WIRE_TYPE.items()}
+SYSTEMONE_WIRE_TO_IR_TYPE: dict[str, str] = {
+    v: k for k, v in SYSTEMONE_IR_TO_WIRE_TYPE.items()
+}
 
 # ported from llm_rosetta/converters/decisions/openai.py
 OPENAI_ASSERTION_ENVELOPE = "<<<rosetta:assertion>>>"
@@ -119,7 +122,10 @@ from .embeddings import ProviderError  # canonical — single class for isinstan
 # Request builders
 # ---------------------------------------------------------------------------
 
-def decision_body(stage: t.Any, state: str, questions: dict[str, DecisionQuestion]) -> dict:
+
+def decision_body(
+    stage: t.Any, state: str, questions: dict[str, DecisionQuestion]
+) -> dict:
     """Build a decision request body for ``stage.format``."""
     fmt = stage.format
     if fmt == "systemone":
@@ -129,7 +135,9 @@ def decision_body(stage: t.Any, state: str, questions: dict[str, DecisionQuestio
     raise ProviderError(f"unknown decision format: {fmt}")
 
 
-def _systemone_body(stage: t.Any, state: str, questions: dict[str, DecisionQuestion]) -> dict:
+def _systemone_body(
+    stage: t.Any, state: str, questions: dict[str, DecisionQuestion]
+) -> dict:
     """Request shape {model, state, questions: {qid: {type, instructions, criteria}}}.
 
     Ported from llm_rosetta/converters/decisions/systemone.py
@@ -171,7 +179,9 @@ def _systemone_body(stage: t.Any, state: str, questions: dict[str, DecisionQuest
     return body
 
 
-def _openai_decisions_body(stage: t.Any, state: str, questions: dict[str, DecisionQuestion]) -> dict:
+def _openai_decisions_body(
+    stage: t.Any, state: str, questions: dict[str, DecisionQuestion]
+) -> dict:
     """Request shape {model, input, questions: [{name, type, instructions, choices/levels}]}.
 
     Ported from llm_rosetta/converters/decisions/openai.py
@@ -184,19 +194,26 @@ def _openai_decisions_body(stage: t.Any, state: str, questions: dict[str, Decisi
         if "instructions" in q:
             entry["instructions"] = q["instructions"]
         if qtype == "assertion":
-            entry["instructions"] = _encode_assertion(q.get("instructions", ""), q.get("criteria", ""))  # type: ignore[arg-type]
+            entry["instructions"] = _encode_assertion(
+                q.get("instructions", ""), q.get("criteria", "")
+            )  # type: ignore[arg-type]
         elif qtype == "choice":
             if "choices" in q:
                 ch = q["choices"]
                 # ch may be list of strings or dicts; normalize to strings
                 if ch and isinstance(ch[0], dict):
-                    entry["choices"] = [str(c.get("label") or c.get("value") or c.get("name") or c) for c in ch]
+                    entry["choices"] = [
+                        str(c.get("label") or c.get("value") or c.get("name") or c)
+                        for c in ch
+                    ]
                 else:
                     entry["choices"] = [str(c) for c in ch]
             elif "criteria" in q:
                 crit = q["criteria"]
                 if isinstance(crit, list):
-                    entry["choices"] = [str(c.get("label") if isinstance(c, dict) else c) for c in crit]
+                    entry["choices"] = [
+                        str(c.get("label") if isinstance(c, dict) else c) for c in crit
+                    ]
                 elif isinstance(crit, str):
                     entry["choices"] = [crit]
         elif qtype == "score":
@@ -208,7 +225,9 @@ def _openai_decisions_body(stage: t.Any, state: str, questions: dict[str, Decisi
                 if isinstance(crit, str):
                     entry["criteria"] = crit
                 elif isinstance(crit, list):
-                    entry["criteria"] = "; ".join(str(c.get("label") if isinstance(c, dict) else c) for c in crit)
+                    entry["criteria"] = "; ".join(
+                        str(c.get("label") if isinstance(c, dict) else c) for c in crit
+                    )
             if "criteria" in q and isinstance(q["criteria"], str):
                 entry["criteria"] = q["criteria"]
         wire_questions.append(entry)
@@ -223,7 +242,9 @@ def _openai_decisions_body(stage: t.Any, state: str, questions: dict[str, Decisi
 # ported from llm_rosetta/converters/decisions/openai.py _encode_assertion/_decode_assertion
 def _encode_assertion(instructions: str, criteria: str) -> str:
     """Wrap assertion instructions+criteria in the predicate envelope."""
-    payload = json.dumps({"instructions": instructions, "criteria": criteria}, ensure_ascii=False)
+    payload = json.dumps(
+        {"instructions": instructions, "criteria": criteria}, ensure_ascii=False
+    )
     return f"{OPENAI_ASSERTION_ENVELOPE}{payload}{OPENAI_ASSERTION_ENVELOPE}"
 
 
@@ -231,9 +252,9 @@ def _decode_assertion(envelope: str) -> tuple[str, str]:
     """Unwrap predicate envelope back to (instructions, criteria)."""
     inner = envelope
     if inner.startswith(OPENAI_ASSERTION_ENVELOPE):
-        inner = inner[len(OPENAI_ASSERTION_ENVELOPE):]
+        inner = inner[len(OPENAI_ASSERTION_ENVELOPE) :]
     if inner.endswith(OPENAI_ASSERTION_ENVELOPE):
-        inner = inner[:-len(OPENAI_ASSERTION_ENVELOPE)]
+        inner = inner[: -len(OPENAI_ASSERTION_ENVELOPE)]
     try:
         obj = json.loads(inner)
         return obj.get("instructions", ""), obj.get("criteria", "")
@@ -245,7 +266,10 @@ def _decode_assertion(envelope: str) -> tuple[str, str]:
 # Response parsers
 # ---------------------------------------------------------------------------
 
-def parse_decision(fmt: str, payload: t.Mapping[str, t.Any], question_ids: list[str]) -> dict[str, DecisionAnswer]:
+
+def parse_decision(
+    fmt: str, payload: t.Mapping[str, t.Any], question_ids: list[str]
+) -> dict[str, DecisionAnswer]:
     """Parse a decision response into IR answers keyed by question id."""
     if fmt == "systemone":
         return _parse_systemone(payload, question_ids)
@@ -254,7 +278,9 @@ def parse_decision(fmt: str, payload: t.Mapping[str, t.Any], question_ids: list[
     raise ProviderError(f"unknown decision format: {fmt}")
 
 
-def _parse_systemone(payload: t.Mapping[str, t.Any], question_ids: list[str]) -> dict[str, DecisionAnswer]:
+def _parse_systemone(
+    payload: t.Mapping[str, t.Any], question_ids: list[str]
+) -> dict[str, DecisionAnswer]:
     """Response shape {model, answers: {qid: answer}, usage}.
 
     Ported from llm_rosetta/converters/decisions/systemone.py
@@ -321,7 +347,9 @@ def _parse_systemone(payload: t.Mapping[str, t.Any], question_ids: list[str]) ->
     return result
 
 
-def _parse_openai_decisions(payload: t.Mapping[str, t.Any], question_ids: list[str]) -> dict[str, DecisionAnswer]:
+def _parse_openai_decisions(
+    payload: t.Mapping[str, t.Any], question_ids: list[str]
+) -> dict[str, DecisionAnswer]:
     """Response shape {model, answers: [{name, type, ...}], usage}.
 
     Ported from llm_rosetta/converters/decisions/openai.py
@@ -394,6 +422,7 @@ def _parse_openai_decisions(payload: t.Mapping[str, t.Any], question_ids: list[s
 # ---------------------------------------------------------------------------
 # Provider-agnostic helper
 # ---------------------------------------------------------------------------
+
 
 def decisions_score(answer: DecisionAnswer) -> float | None:
     """Extract a scalar for reranking from any decision answer.

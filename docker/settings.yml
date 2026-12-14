@@ -76,15 +76,16 @@ sem_reranker:
     top_k: 10
     timeout_ms: 3000
 
-  # Decisions stage: two native decision APIs via llm-rosetta
-  # Wire formats via llm-rosetta -> collected in _rosetta/ (systemone / openai_decisions)
-  # See packages/sem_reranker/src/searxng_sem_reranker/_rosetta/README.md
+  # Decisions stage via llm-rosetta _rosetta/ (systemone / openai_decisions)
+  # Direct upstream: Typesafe SystemOne https://api.typesafe.ai/v1/systemone (drex-v2.0, jev-preview)
+  #                  OpenAI Decisions https://api.openai.com/v1/decisions (gpt-6-luna)
+  # Via Rosetta gateway: https://rosetta.service.oaklight.top/v1/systemone or /v1/decisions
   decisions:
     enabled: false
-    format: systemone              # systemone | openai_decisions
-    url: http://host.docker.internal:8002/v1/decisions
-    model: Jev-2-mini              # or gpt-6-luna for openai_decisions
-    api_key_env: ""
+    format: systemone              # systemone (api.typesafe.ai) | openai_decisions (api.openai.com)
+    url: https://api.typesafe.ai/v1/systemone  # or https://api.openai.com/v1/decisions via Rosetta https://rosetta.service.oaklight.top/v1/{systemone,decisions}
+    model: drex-v2.0               # systemone: drex-v2.0 (TypeSafe) / jev-preview | openai_decisions: gpt-6-luna
+    api_key_env: ""                # TYPESAFE_API_KEY or OPENAI_API_KEY, via gateway: ROSETTA_PROD_KEY
     mode: per_result               # per_result | multi_choice
     top_k: 10
     timeout_ms: 5000

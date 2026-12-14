@@ -78,17 +78,24 @@ sem_reranker:
     timeout_ms: 3000
 
   decisions:
-    enabled: false                 # 可选；设为 true 启用此阶段
+    enabled: false
     format: systemone              # systemone | openai_decisions
-    url: http://localhost:8000/v1/decisions
-    model: SystemOne/value-gpt-5-mini  # 或 openai/gpt-4o-mini（openai_decisions）
+    url: https://api.typesafe.ai/v1/systemone  # 直连 Typesafe，或经由 Rosetta https://rosetta.service.oaklight.top/v1/systemone；openai_decisions 用 https://api.openai.com/v1/decisions
+    model: drex-v2.0  # jev-preview (SystemOne) / gpt-6-luna (OpenAI Decisions)
     api_key_env: ""
     api_key: ""
     mode: per_result               # per_result | multi_choice
-    questions:                     # {id, question, choices?} 列表
-      - id: relevance
-        question: "Is this result relevant to the query?"
-        choices: ["yes", "no"]
+    top_k: 10
+    score_question: relevance
+    questions:
+      relevance:
+        type: assertion
+        instructions: "Is this document relevant to the query?"
+        criteria:
+          - label: false
+            description: "not relevant"
+          - label: true
+            description: "relevant"
     weight: 1.0
     max_chars: 4000
     timeout_ms: 5000
@@ -155,6 +162,9 @@ sem_reranker:
 | embedding | `Qwen/Qwen3-Embedding-0.6B` | 32k |
 | rerank | `BAAI/bge-reranker-v2-m3` | 8k |
 | rerank | `Qwen/Qwen3-Reranker-0.6B` | 32k |
+| decisions | `drex-v2.0`（Nace.ai） | SystemOne |
+| decisions | `jev-preview`（Typesafe） | SystemOne |
+| decisions | `gpt-6-luna`（OpenAI） | OpenAI Decisions |
 
 插件不假设向量维度，也不假设模型专用分词器。`max_chars` 在请求前截断过长的查询或文档；正常的 SearXNG 摘要远低于 8k 限制。
 
@@ -166,6 +176,8 @@ sem_reranker:
 | cohere | embed | `model`、`texts`、`input_type`、`embedding_types` | `embeddings.float[]` |
 | jina | embed | `model`、`input`、`task` | `data[].embedding` |
 | voyage | embed | `model`、`input`、`input_type` | `data[].embedding` |
+| google_generate | embed | `model`、`content.parts[].text` | `embeddings[].values` |
+| minimax | embed | `model`、`texts`、`type` | `vectors[]` |
 | jina | rerank | `model`、`query`、`documents`、`top_n` | `results[].{index,relevance_score}` |
 | cohere | rerank | `model`、`query`、`documents`、`top_n` | `results[].{index,relevance_score}` |
 | voyage | rerank | `model`、`query`、`documents`、`top_k` | `data[].{index,relevance_score}` |
@@ -173,6 +185,16 @@ sem_reranker:
 | openai_decisions | decisions | `model`、`input`、`questions` | `answers[].{predicate,choices}` |
 
 同一个 `format` 可用于使用相同格式的自建网关——包括 [llm-rosetta 网关](https://github.com/Oaklight/llm-rosetta)本身。把 `url` 指向网关端点。
+
+真实上游端点：
+
+| 格式 | 上游 | 示例模型 | 端点 |
+| --- | --- | --- | --- |
+| `systemone` | Typesafe / Nace.ai | `drex-v2.0` / `jev-preview` | `POST https://api.typesafe.ai/v1/systemone` |
+| `openai_decisions` | OpenAI | `gpt-6-luna` | `POST https://api.openai.com/v1/decisions` |
+经由 Rosetta 网关：`https://rosetta.service.oaklight.top/v1/systemone` 或 `/v1/decisions`，模型相同。
+
+直接上游端点：`https://api.typesafe.ai/v1/systemone`（SystemOne：`drex-v2.0`、`jev-preview`）与 `https://api.openai.com/v1/decisions`（OpenAI Decisions：`gpt-6-luna`）。经由 Rosetta 网关：`https://rosetta.service.oaklight.top/v1/systemone` 或 `/v1/decisions`。
 
 ### Wire-format 来源（`_rosetta`）
 

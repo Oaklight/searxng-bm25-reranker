@@ -21,7 +21,13 @@ import time
 import typing as t
 import urllib.parse
 
-from ._config import Config, DecisionConfig, DecisionQuestionConfig, StageConfig, load_config
+from ._config import (
+    Config,
+    DecisionConfig,
+    DecisionQuestionConfig,
+    StageConfig,
+    load_config,
+)
 from ._providers import ProviderError
 from ._providers import embed as embed_texts
 from ._providers import rerank as rerank_documents
@@ -267,7 +273,12 @@ def _caches(cfg: Config) -> tuple[TTLCache, TTLCache, TTLCache]:
 
     shape = (cfg.cache.max_entries, cfg.cache.ttl)
     with _CACHE_LOCK:
-        if _CACHE_SHAPE != shape or _EMBED_CACHE is None or _RERANK_CACHE is None or _DECISION_CACHE is None:
+        if (
+            _CACHE_SHAPE != shape
+            or _EMBED_CACHE is None
+            or _RERANK_CACHE is None
+            or _DECISION_CACHE is None
+        ):
             _EMBED_CACHE = TTLCache(maxsize=shape[0], ttl=shape[1])
             _RERANK_CACHE = TTLCache(maxsize=shape[0], ttl=shape[1])
             _DECISION_CACHE = TTLCache(maxsize=shape[0], ttl=shape[1])
@@ -292,6 +303,7 @@ def _rerank_key(stage: StageConfig, query: str, document: str) -> str:
     raw = "\0".join((stage.format, stage.model, stage.url, query, document))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
+
 def _decision_key(stage: DecisionConfig, state: str, qid: str) -> str:
     raw = "\0".join((stage.format, stage.model, stage.url, qid, state))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
@@ -310,7 +322,9 @@ def _questions_to_rosetta(
                 elif len(qcfg.criteria) == 2:
                     # gateway expects criteria string; join descriptions or labels
                     descs = [e.description or e.label for e in qcfg.criteria]
-                    entry["criteria"] = " vs ".join(descs) if all(descs) else qcfg.criteria[0].label
+                    entry["criteria"] = (
+                        " vs ".join(descs) if all(descs) else qcfg.criteria[0].label
+                    )
                 else:
                     descs = [e.description or e.label for e in qcfg.criteria]
                     entry["criteria"] = "; ".join(descs)
@@ -405,7 +419,11 @@ def _score_decisions_per_result(
             _note_failure(stage, "decisions", exc)
             logger.warning("Decision request failed: %s", exc)
             return scores
-        qid = stage.score_question or next(iter(answers.keys()), None) if answers else None
+        qid = (
+            stage.score_question or next(iter(answers.keys()), None)
+            if answers
+            else None
+        )
         if qid is None or qid not in answers:
             qid = next(iter(answers.keys()), None)
             if qid is None:
@@ -470,7 +488,11 @@ def _score_decisions_multi_choice(
 
     # Resolve score question
     orig_qids = list(cfg.decisions.questions.keys())
-    target_qid_base = stage.score_question if stage.score_question in cfg.decisions.questions else (orig_qids[0] if orig_qids else None)
+    target_qid_base = (
+        stage.score_question
+        if stage.score_question in cfg.decisions.questions
+        else (orig_qids[0] if orig_qids else None)
+    )
     if target_qid_base is None:
         return scores
     for idx in candidates:
@@ -482,7 +504,6 @@ def _score_decisions_multi_choice(
         if val is not None and math.isfinite(val):
             scores[idx] = float(val)
     return scores
-
 
 
 def _usable(stage: StageConfig, name: str) -> bool:

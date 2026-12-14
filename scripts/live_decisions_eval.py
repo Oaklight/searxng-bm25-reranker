@@ -1,4 +1,9 @@
-import os, json, time, urllib.request, urllib.parse, urllib.error
+import os
+import json
+import time
+import urllib.request
+import urllib.parse
+import urllib.error
 
 import searxng_sem_reranker as sem
 from searxng_sem_reranker import load_config
@@ -6,16 +11,24 @@ from searxng_sem_reranker import load_config
 SEARXNG_URL = "https://searxng.service.oaklight.top"
 
 # Rosetta env - ROSETTA_PROD_* is the source of truth; ROSETTA_* aliases if set.
-ROSETTA_BASE_URL = os.environ.get("ROSETTA_PROD_BASE_URL") or os.environ.get("ROSETTA_BASE_URL") or "https://rosetta.service.oaklight.top/v1"
+ROSETTA_BASE_URL = (
+    os.environ.get("ROSETTA_PROD_BASE_URL")
+    or os.environ.get("ROSETTA_BASE_URL")
+    or "https://rosetta.service.oaklight.top/v1"
+)
 # Normalize: strip trailing /v1 if present for consistent joining
 base = ROSETTA_BASE_URL.rstrip("/")
 # Provide list with one normalized base for iteration
 MODELS = ["jev-preview", "drex-v2.0"]
 FORMATS = ["systemone"]
 
+
 def fetch_searxng(query, limit=10):
     url = f"{SEARXNG_URL}/search?q={urllib.parse.quote(query)}&format=json&language=en"
-    req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "live-decisions-eval/1"})
+    req = urllib.request.Request(
+        url,
+        headers={"Accept": "application/json", "User-Agent": "live-decisions-eval/1"},
+    )
     try:
         with urllib.request.urlopen(req, timeout=20) as resp:
             data = json.loads(resp.read().decode())
@@ -26,14 +39,17 @@ def fetch_searxng(query, limit=10):
     # Normalize to dicts with the fields _text() expects (title/content/url)
     out = []
     for i, r in enumerate(results):
-        out.append({
-            "title": r.get("title",""),
-            "content": r.get("content","") or r.get("summary",""),
-            "url": r.get("url",""),
-            "engine": r.get("engine",""),
-            "_orig_pos": i+1,
-        })
+        out.append(
+            {
+                "title": r.get("title", ""),
+                "content": r.get("content", "") or r.get("summary", ""),
+                "url": r.get("url", ""),
+                "engine": r.get("engine", ""),
+                "_orig_pos": i + 1,
+            }
+        )
     return out
+
 
 def make_settings(format_name, model, mode, score_question=""):
     base_url = ROSETTA_BASE_URL.rstrip("/")
@@ -46,12 +62,34 @@ def make_settings(format_name, model, mode, score_question=""):
 
     # load_config expects settings dict with sem_reranker block
     # Use ROSETTA_PROD_KEY if set, else ROSETTA_API_KEY
-    key_env = "ROSETTA_PROD_KEY" if os.environ.get("ROSETTA_PROD_KEY") else "ROSETTA_API_KEY"
+    key_env = (
+        "ROSETTA_PROD_KEY" if os.environ.get("ROSETTA_PROD_KEY") else "ROSETTA_API_KEY"
+    )
 
     questions = {
-        "relevance": {"type": "assertion", "instructions": "Is this document relevant to the query?", "criteria": [{"label": "false", "description": "not relevant"}, {"label": "true", "description": "relevant"}]},
-        "topic": {"type": "choice", "instructions": "What is the main topic of the document?", "choices": [{"label": "tech", "description": "technology"}, {"label": "cooking", "description": "cooking"}, {"label": "other"}]},
-        "quality": {"type": "score", "instructions": "Rate relevance of the document to the query on a scale from 1 to 5", "low": 1, "high": 5},
+        "relevance": {
+            "type": "assertion",
+            "instructions": "Is this document relevant to the query?",
+            "criteria": [
+                {"label": "false", "description": "not relevant"},
+                {"label": "true", "description": "relevant"},
+            ],
+        },
+        "topic": {
+            "type": "choice",
+            "instructions": "What is the main topic of the document?",
+            "choices": [
+                {"label": "tech", "description": "technology"},
+                {"label": "cooking", "description": "cooking"},
+                {"label": "other"},
+            ],
+        },
+        "quality": {
+            "type": "score",
+            "instructions": "Rate relevance of the document to the query on a scale from 1 to 5",
+            "low": 1,
+            "high": 5,
+        },
     }
     settings = {
         "sem_reranker": {
@@ -72,10 +110,13 @@ def make_settings(format_name, model, mode, score_question=""):
     }
     return settings
 
+
 # Quick check key is present (don't print it)
 has_key = bool(os.environ.get("ROSETTA_PROD_KEY") or os.environ.get("ROSETTA_API_KEY"))
 print(f"ROSETTA_BASE_URL={ROSETTA_BASE_URL}")
-print(f"has_key={has_key} key_env={'ROSETTA_PROD_KEY' if os.environ.get('ROSETTA_PROD_KEY') else 'ROSETTA_API_KEY' if os.environ.get('ROSETTA_API_KEY') else 'NONE'}")
+print(
+    f"has_key={has_key} key_env={'ROSETTA_PROD_KEY' if os.environ.get('ROSETTA_PROD_KEY') else 'ROSETTA_API_KEY' if os.environ.get('ROSETTA_API_KEY') else 'NONE'}"
+)
 if not has_key:
     print("ERROR: no ROSETTA key in env. Source /home/pding/projects/llm-rosetta/.env")
     raise SystemExit(1)
@@ -83,7 +124,7 @@ if not has_key:
 queries = ["python asyncio", "rust ownership", "machine learning transformer"]
 
 for query in queries:
-    print(f"\n{'='*60}\nQuery: {query}\n{'='*60}")
+    print(f"\n{'=' * 60}\nQuery: {query}\n{'=' * 60}")
     results = fetch_searxng(query, limit=10)
     print(f"Fetched {len(results)} results")
     for i, r in enumerate(results[:3]):
@@ -116,17 +157,21 @@ for query in queries:
             print(f"    score_decisions error: {type(e).__name__}: {e}")
             continue
         dt = time.time() - t0
-        print(f"    time={dt:.1f}s scores={['%.3f' % s if s is not None else 'None' for s in scores]}")
+        print(
+            f"    time={dt:.1f}s scores={['%.3f' % s if s is not None else 'None' for s in scores]}"
+        )
         # Reranked order
-        ranked = sorted(range(len(scores)), key=lambda i: (scores[i] is None, -(scores[i] or 0)))
-        print(f"    orig order: {list(range(1, len(results)+1))}")
-        print(f"    new  order: {[r+1 for r in ranked]}  (1-indexed orig positions)")
+        ranked = sorted(
+            range(len(scores)), key=lambda i: (scores[i] is None, -(scores[i] or 0))
+        )
+        print(f"    orig order: {list(range(1, len(results) + 1))}")
+        print(f"    new  order: {[r + 1 for r in ranked]}  (1-indexed orig positions)")
         top5 = ranked[:5]
-        print(f"    top5:")
+        print("    top5:")
         for rank, idx in enumerate(top5, 1):
             s = scores[idx]
-            t = results[idx]['title'][:60]
+            t = results[idx]["title"][:60]
             sv = f"{s:.3f}" if s is not None else "None"
-            print(f"      {rank}. score={sv} orig#{idx+1} {t}")
+            print(f"      {rank}. score={sv} orig#{idx + 1} {t}")
 
 print("\nDone.")
