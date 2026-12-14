@@ -201,12 +201,17 @@ rerankers:
 packages/bm25_reranker/
 ├── pyproject.toml
 ├── src/searxng_bm25_reranker/
-│   ├── __init__.py          # SXNGPlugin、post_search、公开评分函数
+│   ├── __init__.py          # 评分核心、惰性 SXNGPlugin 导出、公开辅助函数
+│   ├── _plugin.py           # SXNGPlugin、post_search、重排流水线
+│   ├── _settings.py         # 设置读取与调优默认值（SearXNG 非必需）
+│   ├── _positions.py        # 位置重写辅助函数
+│   ├── _gate.py             # 神经混合升级闸门
 │   ├── _tokenizer.py        # CJK-aware 分词器（unigram + bigram）
 │   └── _vendor/
 │       └── sparse_search.py # 来自 zerodep 的 BM25 引擎（vendored）
 └── tests/
     ├── test_rerank.py
+    ├── test_gate.py
     ├── test_stress_bm25.py
     ├── test_tokenizer.py
     └── test_url_priority.py
