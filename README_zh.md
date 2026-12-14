@@ -66,6 +66,26 @@ sem_reranker:
     top_k: 10
     timeout_ms: 3000
 
+  decisions:
+    enabled: false            # 可选；启用后加入决策重排序
+    format: systemone
+    url: https://api.typesafe.ai/v1/systemone
+    model: drex-v2.0
+    api_key_env: ""           # 上游使用 API key 时再设置（TYPESAFE_API_KEY / OPENAI_API_KEY，或经网关的 ROSETTA_PROD_KEY）
+    mode: per_result
+    top_k: 10
+    timeout_ms: 5000
+    score_question: relevance
+    questions:
+      relevance:
+        type: assertion
+        instructions: "Is this document relevant to the query?"
+        criteria:
+          - label: false
+            description: "not relevant"
+          - label: true
+            description: "relevant"
+
 rerankers:
   coordinator: sem_reranker
 ```
