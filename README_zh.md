@@ -17,6 +17,8 @@
 | [`packages/bm25_reranker`](packages/bm25_reranker) | `searxng-bm25-reranker` | `bm25_reranker` | BM25F 文本相关性 |
 | [`packages/sem_reranker`](packages/sem_reranker) | `searxng-sem-reranker` | `sem_reranker` | 向量、交叉编码器与决策（SystemOne / OpenAI Decisions） |
 
+sem_reranker 有三个可选阶段——向量（embedding）、重排序（rerank）和决策（SystemOne / OpenAI Decisions），默认均为关闭。
+
 两个包都没有运行时依赖。第三方代码只有经 [zerodep](https://github.com/Oaklight/zerodep) CLI 复制到 `_vendor/` 的模块。wire format 全部移植自 [llm-rosetta](https://github.com/Oaklight/llm-rosetta)，集中在 `packages/sem_reranker/src/searxng_sem_reranker/_rosetta/`，同步说明见该目录下的 README。
 
 ## 安装
@@ -68,10 +70,11 @@ rerankers:
   coordinator: sem_reranker
 ```
 
-两个阶段都是可选的。示例只启用 rerank；embedding 默认关闭。设置
-`embedding.enabled: true` 可加入向量相似度。embedding 还支持 `query_prefix`、
-`document_prefix` 和 `max_tokens`。每个阶段都有自己的 `format`、
-`url`、`api_key_env` 和 `api_key`。embedding 与 rerank 可以使用不同主机和不同密钥。
+三个阶段——向量、重排序与决策——均为可选。示例只启用 rerank；embedding 与
+decisions 默认关闭。设置 `embedding.enabled: true` 或 `decisions.enabled: true`
+可启用对应阶段。embedding 支持 `query_prefix`、`document_prefix` 和 `max_tokens`；
+decisions 支持 `mode`（per_result/multi_choice）与 `questions`（assertion/choice/score）。
+每个阶段都有自己的 `format`、`url`、`api_key_env` 和 `api_key`，可使用不同主机和密钥。
 完整配置见 [sem_reranker README](packages/sem_reranker/README_zh.md)。
 
 SearXNG 的两条配置规则：
@@ -83,7 +86,7 @@ SearXNG 的两条配置规则：
 
 SearXNG 用集合保存插件，因此 `post_search` 的顺序不稳定。两个插件都会改写 `positions`，所以只能有一个插件执行重排序。
 
-把 `rerankers.coordinator` 设为 `bm25_reranker` 或 `sem_reranker`。被指定的插件计算自己的信号；如果另一个包已安装并启用，它还导入对方的评分函数；然后用 RRF 融合引擎顺序、BM25 和向量分数，只改写一次 `positions`。另一个插件直接返回，不发起网络请求，也不改写位置。
+把 `rerankers.coordinator` 设为 `bm25_reranker` 或 `sem_reranker`。被指定的插件计算自己的信号；如果另一个包已安装并启用，它还导入对方的评分函数；然后用 RRF 融合引擎顺序、BM25、向量与决策分数，只改写一次 `positions`。另一个插件直接返回，不发起网络请求，也不改写位置。
 
 如果指定的协调者未启用，当前运行的插件接管协调并写警告。如果两个插件都启用但未配置协调者，`sem_reranker` 负责协调。如果另一个包未安装，协调者只使用自己的信号。
 
