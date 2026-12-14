@@ -10,11 +10,9 @@ from __future__ import annotations
 import math
 import typing as t
 
+from .embeddings import ProviderError  # canonical — kept single for isinstance checks
 
 RERANK_FORMATS: frozenset[str] = frozenset({"jina", "cohere", "voyage"})
-
-
-from .embeddings import ProviderError  # canonical — kept single for isinstance checks
 
 
 def rerank_body(stage: t.Any, query: str, documents: list[str]) -> dict:
