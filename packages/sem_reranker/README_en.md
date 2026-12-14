@@ -9,16 +9,15 @@
 [![SearXNG](https://img.shields.io/badge/SearXNG-plugin-orange.svg)](https://github.com/searxng/searxng)
 [![Docker](https://img.shields.io/docker/pulls/oaklight/searxng?label=Docker%20pulls)](https://hub.docker.com/r/oaklight/searxng)
 
+> Wire formats via **[llm-rosetta](https://github.com/Oaklight/llm-rosetta)** — the unified adapter for embeddings / rerank / decisions. See the [`_rosetta/` provenance](src/searxng_sem_reranker/_rosetta/README.md).
+
 An external SearXNG plugin that reranks search results with a remote embedding
 model, a remote cross-encoder reranker, or both. Model hosting is separate from
 the SearXNG process: the plugin only needs an API URL, a key, and model names.
 
-- **Two independent stages** — embedding similarity and cross-encoder reranking;
-  both are off by default.
-- **Several API formats** — OpenAI, Cohere, Jina, and Voyage request/response
-  shapes. Point each stage at its own base URL and key.
-- **Zero runtime dependencies** — HTTP, cache, retry, cosine, and RRF come from
-  vendored [zerodep](https://github.com/Oaklight/zerodep) modules.
+- **Three independent stages** — embedding, rerank, and decisions (SystemOne / OpenAI Decisions); each off by default.
+- **Three model families via llm-rosetta** — embeddings (`openai`/`cohere`/`jina`/`voyage`), rerank (`jina`/`cohere`/`voyage`), and decisions (`systemone`/`openai_decisions`). All payload shapes are ported from [llm-rosetta](https://github.com/Oaklight/llm-rosetta) and collected in `src/searxng_sem_reranker/_rosetta/` — see its [README](src/searxng_sem_reranker/_rosetta/README.md) for sync notes.
+- **Zero runtime dependencies** — HTTP, cache, retry, cosine, and RRF come from vendored [zerodep](https://github.com/Oaklight/zerodep) modules; wire formats from [llm-rosetta](https://github.com/Oaklight/llm-rosetta).
 - **Safe fallback** — invalid or empty stage config is skipped, and a provider
   error keeps the previous ranking.
 - **Works alone or with `bm25_reranker`** — one coordinator fuses engine order,
@@ -54,7 +53,7 @@ list, so include every plugin you want.
 
 ## Configuration
 
-Both stages are optional and off by default. Enable either one, or both.
+All three stages — embedding, rerank, and decisions — are optional and off by default. Enable any combination.
 
 ```yaml
 sem_reranker:
@@ -83,6 +82,29 @@ sem_reranker:
     weight: 1.0
     max_chars: 4000
     timeout_ms: 3000
+
+  decisions:
+    enabled: false
+    format: systemone              # systemone | openai_decisions
+    url: https://api.typesafe.ai/v1/systemone  # or https://api.openai.com/v1/decisions (via Rosetta: https://example.invalid/v1/...)
+    model: drex-v2.0  # jev-preview (SystemOne) / gpt-6-luna (OpenAI Decisions)
+    api_key_env: ""
+    api_key: ""
+    mode: per_result               # per_result | multi_choice
+    top_k: 10
+    score_question: relevance
+    questions:
+      relevance:
+        type: assertion
+        instructions: "Is this document relevant to the query?"
+        criteria:
+          - label: false
+            description: "not relevant"
+          - label: true
+            description: "relevant"
+    weight: 1.0
+    max_chars: 4000
+    timeout_ms: 5000
 
   fusion:
     rrf_k: 20
@@ -163,6 +185,9 @@ served by the configured endpoint can be used.
 | embedding | `Qwen/Qwen3-Embedding-0.6B` | 32k |
 | rerank | `BAAI/bge-reranker-v2-m3` | 8k |
 | rerank | `Qwen/Qwen3-Reranker-0.6B` | 32k |
+| decisions | drex-v2.0 (SystemOne, TypeSafe) | Jev family |
+| decisions | jev-preview (SystemOne) | Jev |
+| decisions | gpt-6-luna (OpenAI Decisions) | api.openai.com/v1/decisions |
 
 The plugin does not assume vector dimension or a model-specific tokenizer.
 `max_chars` truncates an over-long query or document before the request; normal
@@ -176,12 +201,39 @@ SearXNG snippets are far below the 8k limit.
 | cohere | embed | `model`, `texts`, `input_type`, `embedding_types` | `embeddings.float[]` |
 | jina | embed | `model`, `input`, `task` | `data[].embedding` |
 | voyage | embed | `model`, `input`, `input_type` | `data[].embedding` |
+| google_generate | embed | `model`, `content.parts[].text` | `embeddings[].values` |
+| minimax | embed | `model`, `texts`, `type` | `vectors[]` |
 | jina | rerank | `model`, `query`, `documents`, `top_n` | `results[].{index,relevance_score}` |
 | cohere | rerank | `model`, `query`, `documents`, `top_n` | `results[].{index,relevance_score}` |
 | voyage | rerank | `model`, `query`, `documents`, `top_k` | `data[].{index,relevance_score}` |
+| systemone | decisions | `model`, `state`, `questions` | `answers[].{noul,probabilities}` |
+| openai_decisions | decisions | `model`, `input`, `questions` | `answers[].{predicate,choices}` |
 
-The same `format` works against a self-hosted service that speaks that shape.
-Point `url` at the service endpoint.
+The same `format` works against a self-hosted service that speaks that shape — including the [llm-llm-rosetta](https://github.com/Oaklight/llm-rosetta) itself. Point `url` at the service endpoint.
+
+Real upstream endpoints:
+
+| Format | Upstream | Example model | Endpoint |
+| --- | --- | --- | --- |
+| `systemone` | Typesafe / Nace.ai | `drex-v2.0` / `jev-preview` | `POST https://api.typesafe.ai/v1/systemone` |
+| `openai_decisions` | OpenAI | `gpt-6-luna` | `POST https://api.openai.com/v1/decisions` |
+Via llm-rosetta: `https://example.invalid/v1/systemone` or `/v1/decisions` with the same models.
+
+Direct upstream endpoints: `https://api.typesafe.ai/v1/systemone` (SystemOne: `drex-v2.0`, `jev-preview`) and `https://api.openai.com/v1/decisions` (OpenAI Decisions: `gpt-6-luna`). Via the llm-rosetta: `https://example.invalid/v1/systemone` or `/v1/decisions`.
+
+All 9 formats are ported from llm-rosetta (embeddings: openai/cohere/jina/voyage, rerank: jina/cohere/voyage, decisions: systemone/openai_decisions) — see _rosetta/README.md.
+
+### Wire-format provenance (`_rosetta`)
+
+All wire formats are collected under `src/searxng_sem_reranker/_rosetta/` with per-file attribution to their upstream sources in [llm-rosetta](https://github.com/Oaklight/llm-rosetta):
+
+| File | Upstream | Family |
+| --- | --- | --- |
+| `embeddings.py` | `llm_rosetta/adapters/embeddings.py` | embeddings |
+| `rerank.py` | `llm_rosetta/adapters/rerank.py` | rerank |
+| `decisions.py` | `llm_rosetta/adapters/decisions.py` | decisions |
+
+Each file header records the upstream commit and sync date. To update, re-port the relevant adapter from llm-rosetta and bump the provenance note in [`_rosetta/README.md`](src/searxng_sem_reranker/_rosetta/README.md).
 
 ## Coordination with `bm25_reranker`
 

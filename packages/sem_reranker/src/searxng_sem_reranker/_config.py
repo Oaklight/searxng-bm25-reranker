@@ -20,6 +20,8 @@ logger = logging.getLogger(__name__)
 
 EMBED_FORMATS = ("openai", "cohere", "jina", "voyage")
 RERANK_FORMATS = ("jina", "cohere", "voyage")
+DECISION_FORMATS = ("systemone", "openai_decisions")
+DECISION_MODES = ("per_result", "multi_choice")
 
 
 @dataclass(frozen=True)
@@ -45,11 +47,49 @@ class StageConfig:
 
 
 @dataclass(frozen=True)
+class DecisionEntryConfig:
+    label: str
+    description: str = ""
+
+
+@dataclass(frozen=True)
+class DecisionQuestionConfig:
+    type: str  # "assertion" | "choice" | "score"
+    instructions: str
+    criteria: tuple[DecisionEntryConfig, ...] = ()
+    low: float | None = None
+    high: float | None = None
+
+
+@dataclass(frozen=True)
+class DecisionConfig:
+    enabled: bool
+    format: str
+    url: str
+    model: str
+    api_key_env: str
+    api_key: str = field(repr=False)
+    top_k: int = 10
+    weight: float = 1.0
+    max_chars: int = 4000
+    max_tokens: int = 0
+    timeout_ms: int = 3000
+    mode: str = "per_result"
+    questions: dict[str, DecisionQuestionConfig] = field(default_factory=dict)
+    score_question: str = ""
+
+    def resolve_key(self) -> str:
+        env_value = os.environ.get(self.api_key_env, "") if self.api_key_env else ""
+        return env_value or self.api_key
+
+
+@dataclass(frozen=True)
 class FusionConfig:
     rrf_k: int = 20
     engine_weight: float = 1.0
     bm25_weight: float = 1.0
     neural_weight: float = 1.0
+    decision_weight: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -64,6 +104,7 @@ class Config:
     rerank: StageConfig
     fusion: FusionConfig
     cache: CacheConfig
+    decisions: DecisionConfig
 
 
 def load_config(settings: t.Mapping[str, t.Any]) -> Config:
@@ -85,6 +126,7 @@ def load_config(settings: t.Mapping[str, t.Any]) -> Config:
             "rerank",
             default_top_k=10,
         ),
+        decisions=_decisions(block.get("decisions")),
         fusion=_fusion(block.get("fusion")),
         cache=_cache(block.get("cache")),
     )
@@ -131,6 +173,9 @@ def _fusion(raw: t.Any) -> FusionConfig:
         neural_weight=_float(
             raw.get("neural_weight"), 1.0, 0.0, "fusion.neural_weight"
         ),
+        decision_weight=_float(
+            raw.get("decision_weight"), 1.0, 0.0, "fusion.decision_weight"
+        ),
     )
 
 
@@ -141,6 +186,155 @@ def _cache(raw: t.Any) -> CacheConfig:
         ttl=_int(raw.get("ttl"), 300, 0, "cache.ttl"),
         max_entries=_int(raw.get("max_entries"), 512, 1, "cache.max_entries"),
     )
+
+
+def _decisions(raw: t.Any) -> DecisionConfig:
+    if not isinstance(raw, t.Mapping):
+        raw = {}
+    mode = _choice(raw.get("mode"), DECISION_MODES, "decisions.mode") or "per_result"
+    return DecisionConfig(
+        enabled=_bool(raw.get("enabled"), False, "decisions.enabled"),
+        format=_choice(raw.get("format"), DECISION_FORMATS, "decisions.format"),
+        url=_url(raw.get("url"), "decisions.url"),
+        model=_string(raw.get("model"), "", "decisions.model"),
+        api_key_env=_string(raw.get("api_key_env"), "", "decisions.api_key_env"),
+        api_key=_string(raw.get("api_key"), "", "decisions.api_key"),
+        top_k=_int(raw.get("top_k"), 10, 0, "decisions.top_k"),
+        weight=_float(raw.get("weight"), 1.0, 0.0, "decisions.weight"),
+        max_chars=_int(raw.get("max_chars"), 4000, 1, "decisions.max_chars"),
+        max_tokens=_int(raw.get("max_tokens"), 0, 0, "decisions.max_tokens"),
+        timeout_ms=_int(raw.get("timeout_ms"), 3000, 1, "decisions.timeout_ms"),
+        mode=mode,
+        questions=_questions(raw.get("questions")),
+        score_question=_string(
+            raw.get("score_question"), "", "decisions.score_question"
+        ),
+    )
+
+
+def _questions(raw: t.Any) -> dict[str, DecisionQuestionConfig]:
+    if not isinstance(raw, t.Mapping):
+        if raw is not None:
+            logger.warning(
+                "sem_reranker.decisions.questions=%r is not a mapping; using {}", raw
+            )
+        return {}
+    out: dict[str, DecisionQuestionConfig] = {}
+    for key, value in raw.items():
+        if not isinstance(key, str) or not key:
+            logger.warning(
+                "sem_reranker.decisions.questions key %r is not a non-empty string; skipping",
+                key,
+            )
+            continue
+        q = _question_entry(value, f"decisions.questions.{key}")
+        if q is not None:
+            out[key] = q
+    return out
+
+
+def _parse_criteria(raw: t.Mapping[str, t.Any], name: str) -> list[DecisionEntryConfig]:
+    raw_criteria = raw.get("criteria")
+    if raw_criteria is None and raw.get("choices") is not None:
+        raw_criteria = raw.get("choices")
+    if isinstance(raw_criteria, str):
+        return [DecisionEntryConfig(label=raw_criteria, description="")]
+    if raw_criteria is None:
+        return []
+    if not isinstance(raw_criteria, list):
+        logger.warning(
+            "sem_reranker.%s.criteria=%r is not a list; ignoring", name, raw_criteria
+        )
+        return []
+    return _parse_criteria_list(raw_criteria, name)
+
+
+def _parse_criteria_list(entries: list[t.Any], name: str) -> list[DecisionEntryConfig]:
+    out: list[DecisionEntryConfig] = []
+    for idx, entry in enumerate(entries):
+        parsed = _parse_criteria_entry(entry, name, idx)
+        if parsed is not None:
+            out.append(parsed)
+    return out
+
+
+def _parse_criteria_entry(
+    entry: t.Any, name: str, idx: int
+) -> DecisionEntryConfig | None:
+    if isinstance(entry, str):
+        return DecisionEntryConfig(label=entry, description="")
+    if not isinstance(entry, t.Mapping):
+        logger.warning(
+            "sem_reranker.%s.criteria[%d]=%r is not a mapping; skipping",
+            name,
+            idx,
+            entry,
+        )
+        return None
+    label = entry.get("label") or entry.get("value") or entry.get("name")
+    if label is None:
+        logger.warning("sem_reranker.%s.criteria[%d] has no label; skipping", name, idx)
+        return None
+    desc = entry.get("description", "")
+    if desc is not None and not isinstance(desc, str):
+        desc = str(desc)
+    return DecisionEntryConfig(label=str(label), description=desc or "")
+
+
+def _question_entry(raw: t.Any, name: str) -> DecisionQuestionConfig | None:
+    if not isinstance(raw, t.Mapping):
+        logger.warning("sem_reranker.%s=%r is not a mapping; skipping", name, raw)
+        return None
+    qtype = raw.get("type")
+    if qtype not in ("assertion", "choice", "score"):
+        logger.warning(
+            "sem_reranker.%s.type=%r is not one of assertion, choice, score; skipping",
+            name,
+            qtype,
+        )
+        return None
+    instructions = raw.get("instructions")
+    if not isinstance(instructions, str) or not instructions.strip():
+        logger.warning(
+            "sem_reranker.%s.instructions is missing or empty; skipping", name
+        )
+        return None
+    criteria = _parse_criteria(raw, name)
+    if not _validate_criteria(qtype, criteria, name):
+        return None
+    low_v = _parse_float_field(raw.get("low"))
+    high_v = _parse_float_field(raw.get("high"))
+    return DecisionQuestionConfig(
+        type=qtype,
+        instructions=instructions,
+        criteria=tuple(criteria),
+        low=low_v,
+        high=high_v,
+    )
+
+
+def _validate_criteria(
+    qtype: str, criteria: list[DecisionEntryConfig], name: str
+) -> bool:
+    if qtype == "assertion" and len(criteria) not in (0, 2) and criteria:
+        logger.warning(
+            "sem_reranker.%s: assertion criteria should be 0 or 2 entries, got %d; keeping",
+            name,
+            len(criteria),
+        )
+    if qtype in ("choice", "score") and len(criteria) == 0:
+        logger.warning("sem_reranker.%s: %s needs criteria; skipping", name, qtype)
+        return False
+    return True
+
+
+def _parse_float_field(raw: t.Any) -> float | None:
+    if raw is None:
+        return None
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return None
 
 
 def _bool(raw: t.Any, default: bool, name: str) -> bool:

@@ -22,5 +22,5 @@ repos:
     hooks:
       - id: complexipy
         files: ^packages/(bm25_reranker|sem_reranker)/
-        exclude: ^packages/(bm25_reranker|sem_reranker)/src/searxng_(bm25|sem)_reranker/_vendor/
+        exclude: ^packages/(bm25_reranker|sem_reranker)/(src/searxng_(bm25|sem)_reranker/_vendor/|tests/test_live_)
         args: [-mx, "15"]
