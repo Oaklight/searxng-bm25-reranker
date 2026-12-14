@@ -1,9 +1,10 @@
 """Test bootstrap for a project that has no SearXNG dependency.
 
-``searxng_bm25_reranker`` imports ``searx`` and ``searx.plugins`` at module
-import time. SearXNG is deliberately not a runtime dependency, so outside a
-SearXNG install those imports are unresolvable. This stubs the minimum surface
-needed to import and unit-test the plugin on its own.
+SearXNG is deliberately not a runtime dependency, so outside a SearXNG
+install those imports are unresolvable. The plugins defer every ``searx``
+import to plugin-load time, but the test suite still exercises the plugin
+classes, so this stubs the minimum surface needed to import and unit-test
+them.
 
 The stub mirrors upstream behaviour in the spots that matter:
 
