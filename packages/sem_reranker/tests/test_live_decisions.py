@@ -1,7 +1,7 @@
 """Live integration tests: real SearXNG results + real ROSETTA_PROD decisions.
 
 SearXNG: attempts to fetch JSON results from the deployed instance at
-  localhost (and fallbacks: http://localhost:8080, https://example.invalid).
+  localhost (and fallbacks: http://localhost:8080).
   Discovery order is defined in SEARXNG_CANDIDATES. If none is reachable,
   synthetic documents are used and a warning is emitted — the decisions path is
   still exercised live.
@@ -45,7 +45,6 @@ SEARXNG_CANDIDATES = [
     "https://localhost",
     "http://localhost:8080",
     "http://localhost",
-    "https://example.invalid",
     "http://localhost:8080",
     "http://localhost:8888",
 ]
