@@ -233,6 +233,54 @@ def _questions(raw: t.Any) -> dict[str, DecisionQuestionConfig]:
     return out
 
 
+def _parse_criteria(raw: t.Mapping[str, t.Any], name: str) -> list[DecisionEntryConfig]:
+    raw_criteria = raw.get("criteria")
+    if raw_criteria is None and raw.get("choices") is not None:
+        raw_criteria = raw.get("choices")
+    if isinstance(raw_criteria, str):
+        return [DecisionEntryConfig(label=raw_criteria, description="")]
+    if raw_criteria is None:
+        return []
+    if not isinstance(raw_criteria, list):
+        logger.warning(
+            "sem_reranker.%s.criteria=%r is not a list; ignoring", name, raw_criteria
+        )
+        return []
+    return _parse_criteria_list(raw_criteria, name)
+
+
+def _parse_criteria_list(entries: list[t.Any], name: str) -> list[DecisionEntryConfig]:
+    out: list[DecisionEntryConfig] = []
+    for idx, entry in enumerate(entries):
+        parsed = _parse_criteria_entry(entry, name, idx)
+        if parsed is not None:
+            out.append(parsed)
+    return out
+
+
+def _parse_criteria_entry(
+    entry: t.Any, name: str, idx: int
+) -> DecisionEntryConfig | None:
+    if isinstance(entry, str):
+        return DecisionEntryConfig(label=entry, description="")
+    if not isinstance(entry, t.Mapping):
+        logger.warning(
+            "sem_reranker.%s.criteria[%d]=%r is not a mapping; skipping",
+            name,
+            idx,
+            entry,
+        )
+        return None
+    label = entry.get("label") or entry.get("value") or entry.get("name")
+    if label is None:
+        logger.warning("sem_reranker.%s.criteria[%d] has no label; skipping", name, idx)
+        return None
+    desc = entry.get("description", "")
+    if desc is not None and not isinstance(desc, str):
+        desc = str(desc)
+    return DecisionEntryConfig(label=str(label), description=desc or "")
+
+
 def _question_entry(raw: t.Any, name: str) -> DecisionQuestionConfig | None:
     if not isinstance(raw, t.Mapping):
         logger.warning("sem_reranker.%s=%r is not a mapping; skipping", name, raw)
@@ -251,78 +299,11 @@ def _question_entry(raw: t.Any, name: str) -> DecisionQuestionConfig | None:
             "sem_reranker.%s.instructions is missing or empty; skipping", name
         )
         return None
-    # support 'choices' alias for criteria (live test uses choices for type=choice)
-    criteria_raw = raw.get("criteria")
-    if criteria_raw is None and raw.get("choices") is not None:
-        criteria_raw = raw.get("choices")
-    # criteria may be a plain string (IR shape) — wrap as single criterion for assertion/score
-    if isinstance(criteria_raw, str):
-        # store as criteria string via a single entry with that string as label? Instead keep as one entry
-        # but _questions_to_rosetta will emit it as string; handle via special marker: empty description
-        # Use DecisionEntryConfig with label=criteria string
-        criteria: list[DecisionEntryConfig] = [
-            DecisionEntryConfig(label=criteria_raw, description="")
-        ]
-    elif criteria_raw is not None:
-        criteria = []
-        if not isinstance(criteria_raw, list):
-            logger.warning(
-                "sem_reranker.%s.criteria=%r is not a list; ignoring",
-                name,
-                criteria_raw,
-            )
-        else:
-            for idx, entry in enumerate(criteria_raw):
-                if isinstance(entry, str):
-                    criteria.append(DecisionEntryConfig(label=entry, description=""))
-                    continue
-                if not isinstance(entry, t.Mapping):
-                    logger.warning(
-                        "sem_reranker.%s.criteria[%d]=%r is not a mapping; skipping",
-                        name,
-                        idx,
-                        entry,
-                    )
-                    continue
-                label = entry.get("label")
-                if label is None:
-                    # allow plain value for string-choice shape {"value": ...}
-                    label = entry.get("value") or entry.get("name")
-                if label is None:
-                    logger.warning(
-                        "sem_reranker.%s.criteria[%d] has no label; skipping", name, idx
-                    )
-                    continue
-                label_str = str(label)
-                desc = entry.get("description", "")
-                if desc is not None and not isinstance(desc, str):
-                    desc = str(desc)
-                criteria.append(
-                    DecisionEntryConfig(label=label_str, description=desc or "")
-                )
-    else:
-        criteria = []
-    # validate per type
-    if qtype == "assertion" and len(criteria) not in (0, 2):
-        if criteria:
-            logger.warning(
-                "sem_reranker.%s: assertion criteria should be 0 or 2 entries, got %d; keeping",
-                name,
-                len(criteria),
-            )
-    if qtype in ("choice", "score") and len(criteria) == 0:
-        logger.warning("sem_reranker.%s: %s needs criteria; skipping", name, qtype)
+    criteria = _parse_criteria(raw, name)
+    if not _validate_criteria(qtype, criteria, name):
         return None
-    low = raw.get("low")
-    high = raw.get("high")
-    try:
-        low_v: float | None = float(low) if low is not None else None
-    except (TypeError, ValueError):
-        low_v = None
-    try:
-        high_v: float | None = float(high) if high is not None else None
-    except (TypeError, ValueError):
-        high_v = None
+    low_v = _parse_float_field(raw.get("low"))
+    high_v = _parse_float_field(raw.get("high"))
     return DecisionQuestionConfig(
         type=qtype,
         instructions=instructions,
@@ -330,6 +311,30 @@ def _question_entry(raw: t.Any, name: str) -> DecisionQuestionConfig | None:
         low=low_v,
         high=high_v,
     )
+
+
+def _validate_criteria(
+    qtype: str, criteria: list[DecisionEntryConfig], name: str
+) -> bool:
+    if qtype == "assertion" and len(criteria) not in (0, 2) and criteria:
+        logger.warning(
+            "sem_reranker.%s: assertion criteria should be 0 or 2 entries, got %d; keeping",
+            name,
+            len(criteria),
+        )
+    if qtype in ("choice", "score") and len(criteria) == 0:
+        logger.warning("sem_reranker.%s: %s needs criteria; skipping", name, qtype)
+        return False
+    return True
+
+
+def _parse_float_field(raw: t.Any) -> float | None:
+    if raw is None:
+        return None
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return None
 
 
 def _bool(raw: t.Any, default: bool, name: str) -> bool:

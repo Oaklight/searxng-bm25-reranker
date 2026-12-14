@@ -16,6 +16,8 @@ from __future__ import annotations
 import json
 import typing as t
 
+from .embeddings import ProviderError  # canonical — single class for isinstance checks
+
 
 DECISION_FORMATS: frozenset[str] = frozenset({"systemone", "openai_decisions"})
 
@@ -115,9 +117,6 @@ OPENAI_IR_TO_WIRE_TYPE: dict[str, str] = {
 }
 
 
-from .embeddings import ProviderError  # canonical — single class for isinstance checks
-
-
 # ---------------------------------------------------------------------------
 # Request builders
 # ---------------------------------------------------------------------------
@@ -135,6 +134,38 @@ def decision_body(
     raise ProviderError(f"unknown decision format: {fmt}")
 
 
+def _systemone_question_entry(q: dict[str, t.Any]) -> dict[str, t.Any]:
+    qtype = q.get("type", "")
+    wire_type = SYSTEMONE_IR_TO_WIRE_TYPE.get(qtype, qtype)
+    entry: dict[str, t.Any] = {"type": wire_type}
+    if "instructions" in q:
+        entry["instructions"] = q["instructions"]
+    _fill_systemone_criteria(entry, q, qtype)
+    return entry
+
+
+def _fill_systemone_criteria(
+    entry: dict[str, t.Any], q: dict[str, t.Any], qtype: str
+) -> None:
+    if qtype == "assertion" and "criteria" in q:
+        entry["criteria"] = q["criteria"]
+    elif qtype == "choice":
+        if "choices" in q:
+            entry["criteria"] = {"choices": q["choices"]}
+        elif "criteria" in q:
+            entry["criteria"] = q["criteria"]
+    elif qtype == "score":
+        criteria: dict[str, t.Any] = {}
+        if "criteria" in q:
+            criteria["description"] = q["criteria"]
+        if "low" in q:
+            criteria["low"] = q["low"]
+        if "high" in q:
+            criteria["high"] = q["high"]
+        if criteria:
+            entry["criteria"] = criteria
+
+
 def _systemone_body(
     stage: t.Any, state: str, questions: dict[str, DecisionQuestion]
 ) -> dict:
@@ -142,33 +173,7 @@ def _systemone_body(
 
     Ported from llm_rosetta/converters/decisions/systemone.py
     """
-    wire_questions: dict[str, t.Any] = {}
-    for qid, q in questions.items():
-        qtype = q.get("type", "")
-        wire_type = SYSTEMONE_IR_TO_WIRE_TYPE.get(qtype, qtype)
-        entry: dict[str, t.Any] = {"type": wire_type}
-        if "instructions" in q:
-            entry["instructions"] = q["instructions"]
-        # criteria shapes per systemone.py
-        if qtype == "assertion":
-            if "criteria" in q:
-                entry["criteria"] = q["criteria"]
-        elif qtype == "choice":
-            if "choices" in q:
-                entry["criteria"] = {"choices": q["choices"]}
-            elif "criteria" in q:
-                entry["criteria"] = q["criteria"]
-        elif qtype == "score":
-            criteria: dict[str, t.Any] = {}
-            if "criteria" in q:
-                criteria["description"] = q["criteria"]
-            if "low" in q:
-                criteria["low"] = q["low"]
-            if "high" in q:
-                criteria["high"] = q["high"]
-            if criteria:
-                entry["criteria"] = criteria
-        wire_questions[qid] = entry
+    wire_questions = {qid: _systemone_question_entry(q) for qid, q in questions.items()}
 
     body: dict[str, t.Any] = {
         "model": stage.model,
@@ -177,6 +182,57 @@ def _systemone_body(
     }
     # images array handling — simplified: text search has no images
     return body
+
+
+def _build_openai_entry(
+    entry: dict[str, t.Any], q: dict[str, t.Any], qtype: str
+) -> None:
+    if "instructions" in q:
+        entry["instructions"] = q["instructions"]
+    if qtype == "assertion":
+        entry["instructions"] = _encode_assertion(
+            q.get("instructions", ""), q.get("criteria", "")
+        )  # type: ignore[arg-type]
+    elif qtype == "choice":
+        _fill_openai_choices(entry, q)
+    elif qtype == "score":
+        _fill_openai_levels(entry, q)
+
+
+def _fill_openai_choices(entry: dict[str, t.Any], q: dict[str, t.Any]) -> None:
+    if "choices" in q:
+        ch = q["choices"]
+        if ch and isinstance(ch[0], dict):
+            entry["choices"] = [
+                str(c.get("label") or c.get("value") or c.get("name") or c) for c in ch
+            ]
+        else:
+            entry["choices"] = [str(c) for c in ch]
+        return
+    if "criteria" not in q:
+        return
+    crit = q["criteria"]
+    if isinstance(crit, list):
+        entry["choices"] = [
+            str(c.get("label") if isinstance(c, dict) else c) for c in crit
+        ]
+    elif isinstance(crit, str):
+        entry["choices"] = [crit]
+
+
+def _fill_openai_levels(entry: dict[str, t.Any], q: dict[str, t.Any]) -> None:
+    if "low" in q and "high" in q:
+        entry["levels"] = [q["low"], q["high"]]
+        return
+    if "criteria" not in q:
+        return
+    crit = q["criteria"]
+    if isinstance(crit, str):
+        entry["criteria"] = crit
+    elif isinstance(crit, list):
+        entry["criteria"] = "; ".join(
+            str(c.get("label") if isinstance(c, dict) else c) for c in crit
+        )
 
 
 def _openai_decisions_body(
@@ -191,45 +247,7 @@ def _openai_decisions_body(
         qtype = q.get("type", "")
         wire_type = OPENAI_IR_TO_WIRE_TYPE.get(qtype, qtype)
         entry: dict[str, t.Any] = {"name": qid, "type": wire_type}
-        if "instructions" in q:
-            entry["instructions"] = q["instructions"]
-        if qtype == "assertion":
-            entry["instructions"] = _encode_assertion(
-                q.get("instructions", ""), q.get("criteria", "")
-            )  # type: ignore[arg-type]
-        elif qtype == "choice":
-            if "choices" in q:
-                ch = q["choices"]
-                # ch may be list of strings or dicts; normalize to strings
-                if ch and isinstance(ch[0], dict):
-                    entry["choices"] = [
-                        str(c.get("label") or c.get("value") or c.get("name") or c)
-                        for c in ch
-                    ]
-                else:
-                    entry["choices"] = [str(c) for c in ch]
-            elif "criteria" in q:
-                crit = q["criteria"]
-                if isinstance(crit, list):
-                    entry["choices"] = [
-                        str(c.get("label") if isinstance(c, dict) else c) for c in crit
-                    ]
-                elif isinstance(crit, str):
-                    entry["choices"] = [crit]
-        elif qtype == "score":
-            # service expects levels as numeric range or list
-            if "low" in q and "high" in q:
-                entry["levels"] = [q["low"], q["high"]]
-            elif "criteria" in q:
-                crit = q["criteria"]
-                if isinstance(crit, str):
-                    entry["criteria"] = crit
-                elif isinstance(crit, list):
-                    entry["criteria"] = "; ".join(
-                        str(c.get("label") if isinstance(c, dict) else c) for c in crit
-                    )
-            if "criteria" in q and isinstance(q["criteria"], str):
-                entry["criteria"] = q["criteria"]
+        _build_openai_entry(entry, q, qtype)
         wire_questions.append(entry)
 
     return {
@@ -278,6 +296,68 @@ def parse_decision(
     raise ProviderError(f"unknown decision format: {fmt}")
 
 
+def _parse_one_answer(raw: dict[str, t.Any], ir_type: str) -> dict[str, t.Any]:
+    ans: dict[str, t.Any] = {"type": ir_type}
+    if ir_type == "assertion":
+        _fill_assertion_fields(ans, raw)
+    elif ir_type == "choice":
+        _fill_choice_fields(ans, raw)
+    elif ir_type == "score":
+        _fill_score_fields(ans, raw)
+    elif ir_type == "refusal":
+        if "reason" in raw:
+            ans["reason"] = raw["reason"]
+    else:
+        exclude = {"type", "name"}
+        ans.update({k: v for k, v in raw.items() if k not in exclude})
+    return ans
+
+
+def _fill_assertion_fields(ans: dict[str, t.Any], raw: dict[str, t.Any]) -> None:
+    if "value" in raw:
+        ans["value"] = bool(raw["value"])
+    if "probability" in raw:
+        try:
+            ans["probability"] = float(raw["probability"])
+        except (TypeError, ValueError):
+            pass
+    if "reasoning" in raw:
+        ans["reasoning"] = raw["reasoning"]
+    if "legend" in raw:
+        ans["legend"] = raw["legend"]
+
+
+def _fill_choice_fields(ans: dict[str, t.Any], raw: dict[str, t.Any]) -> None:
+    if "choice" in raw:
+        ans["choice"] = raw["choice"]
+    if "confidence" in raw:
+        try:
+            ans["confidence"] = float(raw["confidence"])
+        except (TypeError, ValueError):
+            pass
+    if "probabilities" in raw and isinstance(raw["probabilities"], dict):
+        ans["probabilities"] = raw["probabilities"]
+    if "reasoning" in raw:
+        ans["reasoning"] = raw["reasoning"]
+
+
+def _fill_score_fields(ans: dict[str, t.Any], raw: dict[str, t.Any]) -> None:
+    if "score" in raw:
+        try:
+            ans["score"] = float(raw["score"])
+        except (TypeError, ValueError):
+            pass
+    if "confidence" in raw:
+        try:
+            ans["confidence"] = float(raw["confidence"])
+        except (TypeError, ValueError):
+            pass
+    if "reasoning" in raw:
+        ans["reasoning"] = raw["reasoning"]
+    if "legend" in raw:
+        ans["legend"] = raw["legend"]
+
+
 def _parse_systemone(
     payload: t.Mapping[str, t.Any], question_ids: list[str]
 ) -> dict[str, DecisionAnswer]:
@@ -296,54 +376,7 @@ def _parse_systemone(
             continue
         wire_type = raw.get("type", "")
         ir_type = SYSTEMONE_WIRE_TO_IR_TYPE.get(wire_type, wire_type)
-        ans: dict[str, t.Any] = {"type": ir_type}
-        if ir_type == "assertion":
-            if "value" in raw:
-                ans["value"] = bool(raw["value"])
-            if "probability" in raw:
-                try:
-                    ans["probability"] = float(raw["probability"])
-                except (TypeError, ValueError):
-                    pass
-            if "reasoning" in raw:
-                ans["reasoning"] = raw["reasoning"]
-            # legend handling for score-like assertion responses
-            if "legend" in raw:
-                ans["legend"] = raw["legend"]
-        elif ir_type == "choice":
-            if "choice" in raw:
-                ans["choice"] = raw["choice"]
-            if "confidence" in raw:
-                try:
-                    ans["confidence"] = float(raw["confidence"])
-                except (TypeError, ValueError):
-                    pass
-            if "probabilities" in raw and isinstance(raw["probabilities"], dict):
-                ans["probabilities"] = raw["probabilities"]
-            if "reasoning" in raw:
-                ans["reasoning"] = raw["reasoning"]
-        elif ir_type == "score":
-            if "score" in raw:
-                try:
-                    ans["score"] = float(raw["score"])
-                except (TypeError, ValueError):
-                    pass
-            if "confidence" in raw:
-                try:
-                    ans["confidence"] = float(raw["confidence"])
-                except (TypeError, ValueError):
-                    pass
-            if "reasoning" in raw:
-                ans["reasoning"] = raw["reasoning"]
-            # legend handling for systemone score answers
-            if "legend" in raw:
-                ans["legend"] = raw["legend"]
-        elif ir_type == "refusal":
-            if "reason" in raw:
-                ans["reason"] = raw["reason"]
-        else:
-            ans.update({k: v for k, v in raw.items() if k != "type"})
-        result[qid] = ans  # type: ignore[assignment]
+        result[qid] = _parse_one_answer(raw, ir_type)  # type: ignore[assignment]
     return result
 
 
@@ -374,48 +407,7 @@ def _parse_openai_decisions(
             ir_type = "assertion"
         else:
             ir_type = wire_type
-        ans: dict[str, t.Any] = {"type": ir_type}
-        if ir_type == "assertion":
-            if "value" in raw:
-                ans["value"] = bool(raw["value"])
-            if "probability" in raw:
-                try:
-                    ans["probability"] = float(raw["probability"])
-                except (TypeError, ValueError):
-                    pass
-            if "reasoning" in raw:
-                ans["reasoning"] = raw["reasoning"]
-        elif ir_type == "choice":
-            if "choice" in raw:
-                ans["choice"] = raw["choice"]
-            if "confidence" in raw:
-                try:
-                    ans["confidence"] = float(raw["confidence"])
-                except (TypeError, ValueError):
-                    pass
-            if "probabilities" in raw and isinstance(raw["probabilities"], dict):
-                ans["probabilities"] = raw["probabilities"]
-            if "reasoning" in raw:
-                ans["reasoning"] = raw["reasoning"]
-        elif ir_type == "score":
-            if "score" in raw:
-                try:
-                    ans["score"] = float(raw["score"])
-                except (TypeError, ValueError):
-                    pass
-            if "confidence" in raw:
-                try:
-                    ans["confidence"] = float(raw["confidence"])
-                except (TypeError, ValueError):
-                    pass
-            if "reasoning" in raw:
-                ans["reasoning"] = raw["reasoning"]
-        elif ir_type == "refusal":
-            if "reason" in raw:
-                ans["reason"] = raw["reason"]
-        else:
-            ans.update({k: v for k, v in raw.items() if k not in ("type", "name")})
-        result[qid] = ans  # type: ignore[assignment]
+        result[qid] = _parse_one_answer(raw, ir_type)  # type: ignore[assignment]
     return result
 
 
@@ -431,27 +423,39 @@ def decisions_score(answer: DecisionAnswer) -> float | None:
     """
     atype = answer.get("type", "")
     if atype == "assertion":
-        prob = answer.get("probability")  # type: ignore[attr-defined]
-        if isinstance(prob, (int, float)):
-            return float(prob)
-        val = answer.get("value")  # type: ignore[attr-defined]
-        if isinstance(val, bool):
-            return 1.0 if val else 0.0
-        return None
+        return _score_assertion(answer)
     if atype == "choice":
-        conf = answer.get("confidence")  # type: ignore[attr-defined]
-        if isinstance(conf, (int, float)):
-            return float(conf)
-        probs = answer.get("probabilities")  # type: ignore[attr-defined]
-        if isinstance(probs, dict) and probs:
-            try:
-                return max(float(v) for v in probs.values())
-            except (TypeError, ValueError):
-                return None
-        return None
+        return _score_choice(answer)
     if atype == "score":
-        score = answer.get("score")  # type: ignore[attr-defined]
-        if isinstance(score, (int, float)):
-            return float(score)
-        return None
+        return _score_numeric(answer)
+    return None
+
+
+def _score_assertion(answer: DecisionAnswer) -> float | None:
+    prob = answer.get("probability")  # type: ignore[attr-defined]
+    if isinstance(prob, (int, float)):
+        return float(prob)
+    val = answer.get("value")  # type: ignore[attr-defined]
+    if isinstance(val, bool):
+        return 1.0 if val else 0.0
+    return None
+
+
+def _score_choice(answer: DecisionAnswer) -> float | None:
+    conf = answer.get("confidence")  # type: ignore[attr-defined]
+    if isinstance(conf, (int, float)):
+        return float(conf)
+    probs = answer.get("probabilities")  # type: ignore[attr-defined]
+    if isinstance(probs, dict) and probs:
+        try:
+            return max(float(v) for v in probs.values())
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def _score_numeric(answer: DecisionAnswer) -> float | None:
+    score = answer.get("score")  # type: ignore[attr-defined]
+    if isinstance(score, (int, float)):
+        return float(score)
     return None
