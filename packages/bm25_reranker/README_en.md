@@ -9,18 +9,18 @@
 [![SearXNG](https://img.shields.io/badge/SearXNG-plugin-orange.svg)](https://github.com/searxng/searxng)
 [![Docker](https://img.shields.io/docker/pulls/oaklight/searxng?label=Docker%20pulls)](https://hub.docker.com/r/oaklight/searxng)
 
-An external SearXNG plugin that reranks search results using BM25 text relevance scoring to improve search quality.
+An external SearXNG plugin that reranks search results with BM25 text relevance.
 
-This package is part of [searxng_rerankers](https://github.com/Oaklight/searxng-bm25-reranker). It installs and runs on its own, and it can cooperate with [`sem_reranker`](https://github.com/Oaklight/searxng-bm25-reranker/tree/main/packages/sem_reranker) when both are enabled.
+This package is part of the [searxng-bm25-reranker monorepo](https://github.com/Oaklight/searxng-bm25-reranker). It installs and runs on its own, and can cooperate with [`sem_reranker`](https://github.com/Oaklight/searxng-bm25-reranker/tree/main/packages/sem_reranker) when both are enabled.
 
 ## Features
 
-- **BM25F Multi-Field Weighting** — Title weight 2.0, content weight 1.0, prioritizing title-matching results
-- **RRF Fusion Ranking** — Combines BM25 scores with original engine rankings via Reciprocal Rank Fusion, rather than replacing them
-- **CJK Tokenization** — Built-in zero-dependency CJK tokenizer (unigram + bigram) covering Chinese ideographs and Japanese kana, no jieba required
-- **HTML-Aware Scoring** — Strips markup and decodes entities before tokenizing, so tag noise (`div`, `href`, `www`) never dilutes relevance
-- **Zero External Dependencies** — Core BM25 engine from [zerodep/sparse_search](https://github.com/Oaklight/zerodep), pure standard library
-- **Plug and Play** — Standard SearXNG external plugin, deployable via Docker image or pip install
+- BM25F multi-field weighting: title 2.0, content 1.0. Title matches count more.
+- RRF fusion: combines BM25 scores with the original engine rankings.
+- CJK tokenization: a built-in zero-dependency tokenizer (unigram + bigram) for Chinese characters and Japanese kana. No jieba needed.
+- HTML-aware scoring: strips markup and decodes entities before tokenizing, so tag noise (`div`, `href`, `www`) never dilutes relevance.
+- No external dependencies: the BM25 engine comes from [zerodep/sparse_search](https://github.com/Oaklight/zerodep); the rest is standard library.
+- Standard SearXNG external plugin: install with pip or use the Docker image.
 
 ## How It Works
 
@@ -36,7 +36,7 @@ Search request → Engines return results → [post_search hook]
                                    Rewrite positions to influence scoring → Reranked results
 ```
 
-The plugin hooks into the `post_search` phase, after all engine results are collected but before final scores are calculated. By rewriting each result's `positions` list, it influences SearXNG's built-in `calculate_score()` formula (`weight / position`), achieving non-invasive reranking.
+The plugin runs in the `post_search` phase, after the engines return their results and before SearXNG calculates final scores. It rewrites each result's `positions` list, which feeds the built-in `calculate_score()` formula (`weight / position`). Scores themselves stay unchanged.
 
 ## Installation
 
@@ -128,10 +128,10 @@ bm25_reranker:
   bm25_weight: 2.0
 ```
 
-The block is top-level and keyed by the plugin id -- SearXNG's convention for
-plugin-specific options (the in-tree hostnames plugin works the same way).
+The block is top-level and keyed by the plugin id, following SearXNG's convention
+for plugin-specific options (the in-tree hostnames plugin works the same way).
 `PluginCfg` only carries `active`, so putting these keys under `plugins:`
-makes SearXNG fail to start rather than fall back.
+makes SearXNG fail to start instead of falling back.
 
 Raising `bm25_weight` lets text relevance outweigh the original engine order more aggressively;
 raising `engine_weight` does the opposite.
@@ -160,15 +160,15 @@ plugins:
     active: true
 ```
 
-An invalid regular expression, or a multiplier that is not a number or is
-negative, is skipped with a warning in the log. A YAML boolean counts as "not a
-number", so writing `false` does not switch a rule off; it is skipped too. A
-typo therefore degrades to "no multiplier" instead of breaking search.
+An invalid regular expression or a multiplier that is not a number or is
+negative is skipped with a log warning. A YAML boolean counts as "not a number",
+so `false` skips the rule instead of turning it off. A typo leaves the result
+without a multiplier; search still works.
 
-Patterns are matched with `re.search`, so an unanchored pattern matches
-anywhere in the URL, query string included. Anchor with `$` as the examples do
-to mean the whole domain. The setting is read when the plugin loads, so changing
-it needs a restart.
+Patterns use `re.search`, so an unanchored pattern matches anywhere in the URL,
+including the query string. Anchor with `$` to match the whole domain, as in the
+examples. The plugin reads this setting at load time, so changes need a
+restart.
 
 ## Coordination with `sem_reranker`
 
@@ -182,10 +182,9 @@ rerankers:
 ```
 
 The coordinator computes BM25 and, when `sem_reranker` is active, its neural
-scores; it fuses both with RRF and rewrites positions once. The other plugin
+scores. It fuses them with RRF and rewrites positions once. The other plugin
 returns immediately. If the configured coordinator is not active, the active
 plugin coordinates. If `sem_reranker` is not installed, BM25 runs alone.
-
 
 ## Semantic escalation gate
 
@@ -203,7 +202,7 @@ rerankers:
     top_k: 10
 ```
 
-The gate uses no network and no extra model:
+The gate makes no network call and loads no model:
 
 - `min_coverage`: best fraction of query tokens found in one of the top `top_k`
   BM25 results. Below this value, the gate opens.
@@ -216,11 +215,11 @@ Any one indicator can open the gate. With `enabled: false` (the default), the
 gate always opens, so `sem_reranker` is called on every request when it is
 active. Even when the gate opens, `sem_reranker.rerank.top_k` and
 `rerank.max_chars` cap the request size, and the cache reuses repeated
-query-document pairs. The gate only applies when `rerankers.coordinator: bm25_reranker`.
+query-document pairs. The gate applies only when `rerankers.coordinator: bm25_reranker`.
 
 ## Project Structure
 
-This package lives in the `searxng_rerankers` monorepo:
+This package lives in the `searxng-bm25-reranker` monorepo:
 
 ```
 packages/bm25_reranker/
@@ -248,8 +247,8 @@ installs the SearXNG API stub because SearXNG is not a dependency. Run
 
 ## Acknowledgements
 
-- [SearXNG](https://github.com/searxng/searxng) — Privacy-respecting metasearch engine
-- [zerodep/sparse_search](https://github.com/Oaklight/zerodep) — Zero-dependency BM25 full-text search engine
+- [SearXNG](https://github.com/searxng/searxng): privacy-respecting metasearch engine
+- [zerodep/sparse_search](https://github.com/Oaklight/zerodep): zero-dependency BM25 full-text search engine
 
 ## License
 

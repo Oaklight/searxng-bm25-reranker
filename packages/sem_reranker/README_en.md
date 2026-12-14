@@ -9,18 +9,18 @@
 [![SearXNG](https://img.shields.io/badge/SearXNG-plugin-orange.svg)](https://github.com/searxng/searxng)
 [![Docker](https://img.shields.io/docker/pulls/oaklight/searxng?label=Docker%20pulls)](https://hub.docker.com/r/oaklight/searxng)
 
-> Wire formats via **[llm-rosetta](https://github.com/Oaklight/llm-rosetta)** — the unified adapter for embeddings / rerank / decisions. See the [`_rosetta/` provenance](src/searxng_sem_reranker/_rosetta/README.md).
+> Wire formats come from [llm-rosetta](https://github.com/Oaklight/llm-rosetta), the adapter for embeddings, rerank, and decisions. See the [`_rosetta/` provenance](src/searxng_sem_reranker/_rosetta/README.md).
 
-An external SearXNG plugin that reranks search results with a remote embedding
-model, a remote cross-encoder reranker, or both. Model hosting is separate from
-the SearXNG process: the plugin only needs an API URL, a key, and model names.
+An external SearXNG plugin that reranks search results using remote models for
+embedding, rerank, or decisions. The models run outside the SearXNG process;
+the plugin only needs an API URL, a key, and model names.
 
-- **Three independent stages** — embedding, rerank, and decisions (SystemOne / OpenAI Decisions); each off by default.
-- **Three model families via llm-rosetta** — embeddings (`openai`/`cohere`/`jina`/`voyage`), rerank (`jina`/`cohere`/`voyage`), and decisions (`systemone`/`openai_decisions`). All payload shapes are ported from [llm-rosetta](https://github.com/Oaklight/llm-rosetta) and collected in `src/searxng_sem_reranker/_rosetta/` — see its [README](src/searxng_sem_reranker/_rosetta/README.md) for sync notes.
-- **Zero runtime dependencies** — HTTP, cache, retry, cosine, and RRF come from vendored [zerodep](https://github.com/Oaklight/zerodep) modules; wire formats from [llm-rosetta](https://github.com/Oaklight/llm-rosetta).
-- **Safe fallback** — invalid or empty stage config is skipped, and a provider
+- Three independent stages: embedding, rerank, and decisions (SystemOne / OpenAI Decisions). All are off by default.
+- Formats: embeddings (`openai`/`cohere`/`jina`/`voyage`), rerank (`jina`/`cohere`/`voyage`), and decisions (`systemone`/`openai_decisions`). The payload shapes live in `src/searxng_sem_reranker/_rosetta/`; see its [README](src/searxng_sem_reranker/_rosetta/README.md) for sync notes.
+- No runtime dependencies: HTTP, cache, retry, cosine, and RRF come from vendored [zerodep](https://github.com/Oaklight/zerodep) modules.
+- Safe fallback: invalid or empty stage config is skipped, and a provider
   error keeps the previous ranking.
-- **Works alone or with `bm25_reranker`** — one coordinator fuses engine order,
+- Works alone or with `bm25_reranker`: one coordinator fuses engine order,
   BM25, and neural scores.
 
 ## Install
@@ -53,7 +53,7 @@ list, so include every plugin you want.
 
 ## Configuration
 
-All three stages — embedding, rerank, and decisions — are optional and off by default. Enable any combination.
+All three stages (embedding, rerank, and decisions) are optional and off by default. Enable any combination.
 
 ```yaml
 sem_reranker:
@@ -86,8 +86,8 @@ sem_reranker:
   decisions:
     enabled: false
     format: systemone              # systemone | openai_decisions
-    url: https://api.typesafe.ai/v1/systemone  # or https://api.openai.com/v1/decisions (via Rosetta: https://example.invalid/v1/...)
-    model: drex-v2.0  # jev-preview (SystemOne) / gpt-6-luna (OpenAI Decisions)
+    url: https://console.nace.ai/v1/systemone  # drex-v2.0 (Nace.ai); jev-preview: https://api.typesafe.ai/v1/systemone; gpt-6-luna: https://api.openai.com/v1/decisions (or via the llm-rosetta, /v1/...)
+    model: drex-v2.0  # Nace.ai; others: jev-preview (TypeSafe), gpt-6-luna (OpenAI Decisions)
     api_key_env: ""
     api_key: ""
     mode: per_result               # per_result | multi_choice
@@ -122,8 +122,8 @@ them for models that expect an instruction prefix. `max_tokens` bounds the
 embedding input with a script-aware estimate; `0` disables it and leaves
 `max_chars` as the only cap.
 
-The key is read from `api_key_env` first, then from `api_key`. The key is never
-logged. To set a key directly, leave `api_key_env: ""` and put it in `api_key`:
+The plugin reads the key from `api_key_env` first, then from `api_key`, and never
+logs it. To set a key directly, leave `api_key_env: ""` and put it in `api_key`:
 
 ```yaml
   rerank:
@@ -144,8 +144,8 @@ is missing or invalid, or when `api_key_env` names an unset variable. A 400,
 that stage for 5 minutes. Changing
 its URL, model, or key resets the disable. Timeouts, 429, and 5xx responses are
 treated as transient; the next request retries. With no usable stage,
-`score_neural` returns only `None`, so the coordinator keeps the BM25 or engine
-order.
+`score_neural` returns a list of `None`, so the coordinator keeps the BM25 or
+engine order.
 
 The example uses a vLLM server on `localhost:8000`. llama.cpp's server exposes
 the same paths on `localhost:8080`; start it with `--embeddings` for the
@@ -154,8 +154,7 @@ embedding stage and `--reranking` for the rerank stage.
 `embedding` and `rerank` are independent. They may use different `format`,
 `url`, `model`, `api_key_env`, and `api_key` values. `url` is the full endpoint.
 
-For example, embedding and rerank can come from different hosts with different
-keys:
+For example, they can use different hosts and keys:
 
 ```yaml
 sem_reranker:
@@ -176,8 +175,8 @@ sem_reranker:
 
 ### Example models
 
-These models can be served by vLLM, llama.cpp, or a hosted provider. Any model
-served by the configured endpoint can be used.
+vLLM, llama.cpp, or a hosted provider can serve these models, and any model at
+the configured endpoint works.
 
 | Stage | Model | Context |
 | --- | --- | --- |
@@ -185,8 +184,8 @@ served by the configured endpoint can be used.
 | embedding | `Qwen/Qwen3-Embedding-0.6B` | 32k |
 | rerank | `BAAI/bge-reranker-v2-m3` | 8k |
 | rerank | `Qwen/Qwen3-Reranker-0.6B` | 32k |
-| decisions | drex-v2.0 (SystemOne, TypeSafe) | Jev family |
-| decisions | jev-preview (SystemOne) | Jev |
+| decisions | drex-v2.0 (SystemOne, Nace.ai) | Jev family |
+| decisions | jev-preview (SystemOne, TypeSafe) | Jev |
 | decisions | gpt-6-luna (OpenAI Decisions) | api.openai.com/v1/decisions |
 
 The plugin does not assume vector dimension or a model-specific tokenizer.
@@ -209,19 +208,17 @@ SearXNG snippets are far below the 8k limit.
 | systemone | decisions | `model`, `state`, `questions` | `answers[].{noul,probabilities}` |
 | openai_decisions | decisions | `model`, `input`, `questions` | `answers[].{predicate,choices}` |
 
-The same `format` works against a self-hosted service that speaks that shape — including the [llm-llm-rosetta](https://github.com/Oaklight/llm-rosetta) itself. Point `url` at the service endpoint.
+The same `format` works with a self-hosted service that uses that shape, including the [llm-llm-rosetta](https://github.com/Oaklight/llm-rosetta). Point `url` at the service endpoint.
 
 Real upstream endpoints:
 
 | Format | Upstream | Example model | Endpoint |
 | --- | --- | --- | --- |
-| `systemone` | Typesafe / Nace.ai | `drex-v2.0` / `jev-preview` | `POST https://api.typesafe.ai/v1/systemone` |
+| `systemone` | Nace.ai | `drex-v2.0` | `POST https://console.nace.ai/v1/systemone` |
+| `systemone` | TypeSafe | `jev-preview` | `POST https://api.typesafe.ai/v1/systemone` |
 | `openai_decisions` | OpenAI | `gpt-6-luna` | `POST https://api.openai.com/v1/decisions` |
-Via llm-rosetta: `https://example.invalid/v1/systemone` or `/v1/decisions` with the same models.
 
-Direct upstream endpoints: `https://api.typesafe.ai/v1/systemone` (SystemOne: `drex-v2.0`, `jev-preview`) and `https://api.openai.com/v1/decisions` (OpenAI Decisions: `gpt-6-luna`). Via the llm-rosetta: `https://example.invalid/v1/systemone` or `/v1/decisions`.
-
-All 9 formats are ported from llm-rosetta (embeddings: openai/cohere/jina/voyage, rerank: jina/cohere/voyage, decisions: systemone/openai_decisions) — see _rosetta/README.md.
+Through the llm-rosetta, use `/v1/systemone` or `/v1/decisions` with the same models.
 
 ### Wire-format provenance (`_rosetta`)
 

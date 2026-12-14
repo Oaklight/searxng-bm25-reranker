@@ -9,18 +9,18 @@
 [![SearXNG](https://img.shields.io/badge/SearXNG-plugin-orange.svg)](https://github.com/searxng/searxng)
 [![Docker](https://img.shields.io/docker/pulls/oaklight/searxng?label=Docker%20pulls)](https://hub.docker.com/r/oaklight/searxng)
 
-一个 SearXNG 外部插件，使用 BM25 文本相关性评分对搜索结果进行重排序，提升搜索质量。
+SearXNG 外部插件，用 BM25 文本相关性给搜索结果重排序。
 
-本包属于 [searxng_rerankers](https://github.com/Oaklight/searxng-bm25-reranker) 仓库。它可以单独安装运行；当 [`sem_reranker`](https://github.com/Oaklight/searxng-bm25-reranker/tree/main/packages/sem_reranker) 也启用时，两个插件可以协同。
+本包属于 [searxng-bm25-reranker](https://github.com/Oaklight/searxng-bm25-reranker) 仓库。它可以单独安装运行；当 [`sem_reranker`](https://github.com/Oaklight/searxng-bm25-reranker/tree/main/packages/sem_reranker) 也启用时，两个插件可以协同。
 
 ## 特性
 
-- **BM25F 多字段加权** — 标题权重 2.0，正文权重 1.0，优先匹配标题命中的结果
-- **RRF 融合排序** — 将 BM25 得分与引擎原始排名通过 Reciprocal Rank Fusion 融合，而非完全替代
-- **CJK 分词支持** — 内置零依赖的 CJK 分词器（unigram + bigram），覆盖中日文汉字与日文假名，无需 jieba
-- **HTML 感知打分** — 打分前先剥离标签并还原实体，`div`、`href`、`www` 等标记噪声不会稀释相关性
-- **零外部依赖** — 核心 BM25 引擎来自 [zerodep/sparse_search](https://github.com/Oaklight/zerodep)，纯标准库实现
-- **即插即用** — 标准 SearXNG 外部插件，Docker 镜像或 pip install 均可
+- BM25F 多字段加权：标题权重 2.0，正文权重 1.0，标题命中更有优势。
+- RRF 融合排序：用 Reciprocal Rank Fusion 融合 BM25 得分与引擎原始排名。
+- CJK 分词：内置零依赖分词器（unigram + bigram），覆盖中文汉字、日文汉字与假名，无需 jieba。
+- HTML 感知打分：打分前剥离标签并还原实体，`div`、`href`、`www` 等标记噪声不会稀释相关性。
+- 无外部依赖：BM25 引擎来自 [zerodep/sparse_search](https://github.com/Oaklight/zerodep)，其余部分只用标准库。
+- 标准 SearXNG 外部插件：可用 pip 安装，或使用 Docker 镜像。
 
 ## 工作原理
 
@@ -36,7 +36,7 @@
                          改写 positions 影响最终评分 → 重排后的结果
 ```
 
-插件在 `post_search` 阶段介入，此时所有引擎结果已收集但尚未计算最终分数。通过改写每条结果的 `positions` 列表，影响 SearXNG 内置的 `calculate_score()` 公式（`weight / position`），实现非侵入式重排。
+插件在 `post_search` 阶段运行，此时各引擎结果已返回，最终分数尚未计算。它改写每条结果的 `positions` 列表，从而影响 SearXNG 内置的 `calculate_score()` 公式（`weight / position`）；分数本身不变。
 
 ## 安装
 
@@ -97,7 +97,7 @@ docker compose up -d
 
 ## 配置
 
-插件开箱即用，无需额外配置。以下参数均可在 `settings.yml` 中以插件 id 为键的顶层配置块按实例覆盖。权重须为不小于 0 的数字；`rrf_k` 须为不小于 1 的整数。
+插件无需额外配置即可使用。以下参数均可在 `settings.yml` 中以插件 id 为键的顶层配置块按实例覆盖。权重须为不小于 0 的数字；`rrf_k` 须为不小于 1 的整数。
 
 | 参数 | 默认值 | 说明 |
 |------|--------|------|
@@ -122,8 +122,8 @@ bm25_reranker:
   bm25_weight: 2.0
 ```
 
-该配置块位于顶层、以插件 id 为键，这是 SearXNG 对插件私有选项的约定（内置的 hostnames 插件即如此）。
-`PluginCfg` 只接受 `active`，把这些键放在 `plugins:` 下会让 SearXNG 启动失败，而不是回退到默认值。
+该配置块位于顶层、以插件 id 为键，符合 SearXNG 对插件私有选项的约定（内置的 hostnames 插件也一样）。
+`PluginCfg` 只接受 `active`，把这些键放在 `plugins:` 下会让 SearXNG 启动失败，不会回退到默认值。
 
 调高 `bm25_weight` 可让文本相关性更强地压过引擎原始排序；调高 `engine_weight` 则相反。
 
@@ -149,12 +149,12 @@ plugins:
     active: true
 ```
 
-正则非法、系数不是数字或为负数时，该条目会被跳过并在日志里给出 warning。
-YAML 的布尔值同样算"不是数字"，写 `false` 并不能关掉一条规则，只会被跳过。
-写错配置只会退化成"没有这条系数"，不会让搜索失败。
+正则非法、系数不是数字或为负数时，该条目会被跳过，并在日志中记一条警告。
+YAML 的布尔值也算“不是数字”，写 `false` 不是关掉规则，而是跳过它。
+配置写错只会让这条系数失效，不会让搜索失败。
 
 正则使用 `re.search` 匹配，未锚定的规则会命中 URL 的任意位置，包括 query string。
-想表达"整个域名"，请像上面的例子那样用 `$` 锚定。该配置在插件加载时读取，
+要匹配“整个域名”，请像上面的例子那样用 `$` 锚定。插件加载时读取该配置，
 修改后需要重启。
 
 ## 与 `sem_reranker` 协同
@@ -166,12 +166,11 @@ rerankers:
   coordinator: bm25_reranker
 ```
 
-协调者计算 BM25；如果 `sem_reranker` 已启用，还计算它的向量分数；然后用 RRF 融合两者，并只改写一次位置。另一个插件直接返回。如果指定的协调者未启用，当前运行的插件接管协调。如果 `sem_reranker` 未安装，BM25 单独运行。
-
+协调者先算 BM25；`sem_reranker` 已启用时再算它的向量分数。两者用 RRF 融合，位置只改写一次。另一个插件直接返回。若指定的协调者未启用，当前运行的插件接管协调。`sem_reranker` 未安装时，BM25 单独运行。
 
 ## 语义升级门控
 
-本插件作为协调者时，可以让 BM25 保持基线，只在廉价指标说明 BM25 质量不足时才调用 `sem_reranker`：
+本插件作为协调者时，可以保留 BM25 基线，只在低开销指标显示 BM25 结果不够好时才调用 `sem_reranker`：
 
 ```yaml
 rerankers:
@@ -195,7 +194,7 @@ rerankers:
 
 ## 项目结构
 
-本包位于 `searxng_rerankers` 仓库：
+本包位于 `searxng-bm25-reranker` 仓库：
 
 ```
 packages/bm25_reranker/
@@ -221,8 +220,8 @@ packages/bm25_reranker/
 
 ## 致谢
 
-- [SearXNG](https://github.com/searxng/searxng) — 隐私友好的元搜索引擎
-- [zerodep/sparse_search](https://github.com/Oaklight/zerodep) — 零依赖 BM25 全文搜索引擎
+- [SearXNG](https://github.com/searxng/searxng)：隐私友好的元搜索引擎
+- [zerodep/sparse_search](https://github.com/Oaklight/zerodep)：零依赖 BM25 全文搜索引擎
 
 ## 许可证
 

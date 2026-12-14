@@ -10,7 +10,7 @@
 [![Python](https://img.shields.io/badge/Python-≥3.10-blue.svg)](https://www.python.org/)
 [![Docker](https://img.shields.io/docker/pulls/oaklight/searxng?label=Docker%20pulls)](https://hub.docker.com/r/oaklight/searxng)
 
-Two independent SearXNG reranking plugins that share one repository and one
+Two independent reranking plugins for SearXNG. They share a repository and an
 optional coordination protocol.
 
 | Package | Distribution | Plugin id | Signal |
@@ -18,10 +18,10 @@ optional coordination protocol.
 | [`packages/bm25_reranker`](packages/bm25_reranker) | `searxng-bm25-reranker` | `bm25_reranker` | BM25F text relevance |
 | [`packages/sem_reranker`](packages/sem_reranker) | `searxng-sem-reranker` | `sem_reranker` | Embedding, cross-encoder, and decisions (SystemOne / OpenAI Decisions) |
 
-sem_reranker has three optional stages — embedding, cross-encoder rerank, and decisions (SystemOne / OpenAI Decisions) — each off by default.
+sem_reranker has three optional stages: embedding, cross-encoder rerank, and decisions (SystemOne / OpenAI Decisions). All are off by default.
 
-Both are runtime-dependency-free. The only third-party code is copied into
-`_vendor/` with the [zerodep](https://github.com/Oaklight/zerodep) CLI. Wire formats are ported from [llm-rosetta](https://github.com/Oaklight/llm-rosetta) and collected in `packages/sem_reranker/src/searxng_sem_reranker/_rosetta/` — see its README for sync notes.
+Both packages use only the standard library at runtime. Third-party code is
+vendored into `_vendor/` with the [zerodep](https://github.com/Oaklight/zerodep) CLI. Wire formats are ported from [llm-rosetta](https://github.com/Oaklight/llm-rosetta) into `packages/sem_reranker/src/searxng_sem_reranker/_rosetta/`; its README has the sync notes.
 
 ## Install
 
@@ -72,9 +72,9 @@ sem_reranker:
   decisions:
     enabled: false            # optional; enable for decision-based reranking
     format: systemone
-    url: https://api.typesafe.ai/v1/systemone
+    url: https://console.nace.ai/v1/systemone  # drex-v2.0 (Nace.ai)
     model: drex-v2.0
-    api_key_env: ""           # set when upstream uses API key (TYPESAFE_API_KEY / OPENAI_API_KEY, or ROSETTA_PROD_KEY via service)
+    api_key_env: ""           # set when upstream uses API key (NACE_API_KEY / TYPESAFE_API_KEY / OPENAI_API_KEY, or ROSETTA_PROD_KEY via service)
     mode: per_result
     top_k: 10
     timeout_ms: 5000
@@ -93,16 +93,15 @@ rerankers:
   coordinator: sem_reranker
 ```
 
-All three stages — embedding, rerank, and decisions — are optional. The example
-enables rerank only; embedding and decisions are off by default. Set
-`embedding.enabled: true` or `decisions.enabled: true` to enable them. Embedding
-supports `query_prefix`, `document_prefix`, and `max_tokens`. Decisions supports
-`mode` (per_result/multi_choice) and `questions` (assertion/choice/score). Each
-stage has its own `format`, `url`, `api_key_env`, and `api_key`. Each stage can
-use a different host and key. The full schema is in the
+All three stages are optional. The example enables rerank only; set
+`embedding.enabled: true` or `decisions.enabled: true` to enable the others.
+Embedding supports `query_prefix`, `document_prefix`, and `max_tokens`. Decisions
+supports `mode` (per_result/multi_choice) and `questions` (assertion/choice/score).
+Each stage has its own `format`, `url`, `api_key_env`, and `api_key`, so stages
+can use different hosts and keys. The full schema is in the
 [sem_reranker README](packages/sem_reranker/README_en.md).
 
-Two SearXNG rules matter:
+Two SearXNG rules apply:
 
 - `plugins:` accepts only `active` for each entry. Any other key is passed to
   `PluginCfg(**settings)` and raises `TypeError`. Put plugin tunables in the
@@ -118,14 +117,14 @@ plugins write `positions`, so exactly one plugin may do the work.
 
 Set `rerankers.coordinator` to `bm25_reranker` or `sem_reranker`. The named
 plugin computes its own signal, optionally imports the other package's scoring
-function, fuses engine order + BM25 + neural + decisions scores with RRF, and rewrites
-positions once. The other plugin returns without a network call or a position
-write.
+function, fuses engine order with BM25, neural, and decision scores using RRF,
+and rewrites positions once. The other plugin returns without a network call or
+a position write.
 
-If the coordinator is not active, the active plugin coordinates and logs a
-warning. If both are active and no coordinator is set, `sem_reranker`
-coordinates. If the other package is not installed, the coordinator uses its
-own signal only.
+If the coordinator is not active, the active plugin takes over and logs a
+warning. With both plugins active and no coordinator set, `sem_reranker`
+coordinates. If the other package is not installed, the coordinator uses only
+its own signal.
 
 When BM25 is the coordinator, the semantic call can be gated:
 
@@ -140,10 +139,10 @@ rerankers:
     top_k: 10
 ```
 
-BM25 runs first. The gate opens when lexical coverage is low, the top-two score
-margin is small, or too few results have a BM25 score. Only then is
-`sem_reranker` called. With `enabled: false` (the default), sem is called on
-every request when it is active.
+BM25 runs first. The gate opens when lexical coverage is low, the margin
+between the top two scores is small, or too few results have a BM25 score.
+Only then is `sem_reranker` called. With `enabled: false` (the default), sem is
+called on every request when it is active.
 
 ## Development
 
@@ -155,9 +154,9 @@ make build
 make vendor
 ```
 
-Run `pytest` from the repository root so the shared `conftest.py` stub loads for
-both packages. `make stress` runs the large-input and failure-path tests; the
-default run excludes them.
+Run `pytest` from the repository root so both packages load the shared
+`conftest.py` stub. `make stress` runs the large-input and failure-path tests;
+the default run excludes them.
 
 ## License
 

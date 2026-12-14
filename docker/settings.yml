@@ -77,15 +77,16 @@ sem_reranker:
     timeout_ms: 3000
 
   # Decisions stage via llm-rosetta _rosetta/ (systemone / openai_decisions)
-  # Direct upstream: Typesafe SystemOne https://api.typesafe.ai/v1/systemone (drex-v2.0, jev-preview)
+  # Direct upstream: Nace.ai SystemOne https://console.nace.ai/v1/systemone (drex-v2.0)
+  #                  TypeSafe SystemOne https://api.typesafe.ai/v1/systemone (jev-preview)
   #                  OpenAI Decisions https://api.openai.com/v1/decisions (gpt-6-luna)
-  # Via llm-rosetta: https://example.invalid/v1/systemone or /v1/decisions
+  # Via llm-rosetta: use the service's /v1/systemone or /v1/decisions
   decisions:
     enabled: false
-    format: systemone              # systemone (api.typesafe.ai) | openai_decisions (api.openai.com)
-    url: https://api.typesafe.ai/v1/systemone  # or https://api.openai.com/v1/decisions via Rosetta https://example.invalid/v1/{systemone,decisions}
-    model: drex-v2.0               # systemone: drex-v2.0 (TypeSafe) / jev-preview | openai_decisions: gpt-6-luna
-    api_key_env: ""                # TYPESAFE_API_KEY or OPENAI_API_KEY, via service: ROSETTA_PROD_KEY
+    format: systemone              # systemone (drex: console.nace.ai; jev: api.typesafe.ai) | openai_decisions (api.openai.com)
+    url: https://console.nace.ai/v1/systemone  # or https://api.typesafe.ai/v1/systemone (jev-preview) / https://api.openai.com/v1/decisions (gpt-6-luna); via Rosetta: /v1/{systemone,decisions}
+    model: drex-v2.0               # systemone: drex-v2.0 (Nace.ai) / jev-preview (TypeSafe) | openai_decisions: gpt-6-luna (OpenAI)
+    api_key_env: ""                # NACE_API_KEY / TYPESAFE_API_KEY / OPENAI_API_KEY, via service: ROSETTA_PROD_KEY
     mode: per_result               # per_result | multi_choice
     top_k: 10
     timeout_ms: 5000
