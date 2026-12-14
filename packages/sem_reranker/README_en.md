@@ -84,17 +84,24 @@ sem_reranker:
     timeout_ms: 3000
 
   decisions:
-    enabled: false                 # optional; set true to enable this stage
+    enabled: false
     format: systemone              # systemone | openai_decisions
-    url: http://localhost:8000/v1/decisions
-    model: SystemOne/value-gpt-5-mini  # or openai/gpt-4o-mini for openai_decisions
+    url: https://api.typesafe.ai/v1/systemone  # direct Typesafe, or via Rosetta https://example.invalid/v1/systemone; for openai_decisions use https://api.openai.com/v1/decisions
+    model: drex-v2.0  # jev-preview (SystemOne) / gpt-6-luna (OpenAI Decisions)
     api_key_env: ""
     api_key: ""
     mode: per_result               # per_result | multi_choice
-    questions:                     # list of {id, question, choices?}
-      - id: relevance
-        question: "Is this result relevant to the query?"
-        choices: ["yes", "no"]
+    top_k: 10
+    score_question: relevance
+    questions:
+      relevance:
+        type: assertion
+        instructions: "Is this document relevant to the query?"
+        criteria:
+          - label: false
+            description: "not relevant"
+          - label: true
+            description: "relevant"
     weight: 1.0
     max_chars: 4000
     timeout_ms: 5000
@@ -178,6 +185,9 @@ served by the configured endpoint can be used.
 | embedding | `Qwen/Qwen3-Embedding-0.6B` | 32k |
 | rerank | `BAAI/bge-reranker-v2-m3` | 8k |
 | rerank | `Qwen/Qwen3-Reranker-0.6B` | 32k |
+| decisions | drex-v2.0 (SystemOne, TypeSafe) | Jev family |
+| decisions | jev-preview (SystemOne) | Jev |
+| decisions | gpt-6-luna (OpenAI Decisions) | api.openai.com/v1/decisions |
 
 The plugin does not assume vector dimension or a model-specific tokenizer.
 `max_chars` truncates an over-long query or document before the request; normal
@@ -191,6 +201,8 @@ SearXNG snippets are far below the 8k limit.
 | cohere | embed | `model`, `texts`, `input_type`, `embedding_types` | `embeddings.float[]` |
 | jina | embed | `model`, `input`, `task` | `data[].embedding` |
 | voyage | embed | `model`, `input`, `input_type` | `data[].embedding` |
+| google_generate | embed | `model`, `content.parts[].text` | `embeddings[].values` |
+| minimax | embed | `model`, `texts`, `type` | `vectors[]` |
 | jina | rerank | `model`, `query`, `documents`, `top_n` | `results[].{index,relevance_score}` |
 | cohere | rerank | `model`, `query`, `documents`, `top_n` | `results[].{index,relevance_score}` |
 | voyage | rerank | `model`, `query`, `documents`, `top_k` | `data[].{index,relevance_score}` |
@@ -198,6 +210,18 @@ SearXNG snippets are far below the 8k limit.
 | openai_decisions | decisions | `model`, `input`, `questions` | `answers[].{predicate,choices}` |
 
 The same `format` works against a self-hosted service that speaks that shape — including the [llm-llm-rosetta](https://github.com/Oaklight/llm-rosetta) itself. Point `url` at the service endpoint.
+
+Real upstream endpoints:
+
+| Format | Upstream | Example model | Endpoint |
+| --- | --- | --- | --- |
+| `systemone` | Typesafe / Nace.ai | `drex-v2.0` / `jev-preview` | `POST https://api.typesafe.ai/v1/systemone` |
+| `openai_decisions` | OpenAI | `gpt-6-luna` | `POST https://api.openai.com/v1/decisions` |
+Via llm-rosetta: `https://example.invalid/v1/systemone` or `/v1/decisions` with the same models.
+
+Direct upstream endpoints: `https://api.typesafe.ai/v1/systemone` (SystemOne: `drex-v2.0`, `jev-preview`) and `https://api.openai.com/v1/decisions` (OpenAI Decisions: `gpt-6-luna`). Via the llm-rosetta: `https://example.invalid/v1/systemone` or `/v1/decisions`.
+
+All 9 formats are ported from llm-rosetta (embeddings: openai/cohere/jina/voyage, rerank: jina/cohere/voyage, decisions: systemone/openai_decisions) — see _rosetta/README.md.
 
 ### Wire-format provenance (`_rosetta`)
 

@@ -15,9 +15,9 @@
 | 包 | 发行名 | 插件 id | 信号 |
 | --- | --- | --- | --- |
 | [`packages/bm25_reranker`](packages/bm25_reranker) | `searxng-bm25-reranker` | `bm25_reranker` | BM25F 文本相关性 |
-| [`packages/sem_reranker`](packages/sem_reranker) | `searxng-sem-reranker` | `sem_reranker` | 向量与交叉编码器分数 |
+| [`packages/sem_reranker`](packages/sem_reranker) | `searxng-sem-reranker` | `sem_reranker` | 向量、交叉编码器与决策（SystemOne / OpenAI Decisions） |
 
-两个包都没有运行时依赖。第三方代码只有经 [zerodep](https://github.com/Oaklight/zerodep) CLI 复制到 `_vendor/` 的模块。
+两个包都没有运行时依赖。第三方代码只有经 [zerodep](https://github.com/Oaklight/zerodep) CLI 复制到 `_vendor/` 的模块。wire format 全部移植自 [llm-rosetta](https://github.com/Oaklight/llm-rosetta)，集中在 `packages/sem_reranker/src/searxng_sem_reranker/_rosetta/`，同步说明见该目录下的 README。
 
 ## 安装
 

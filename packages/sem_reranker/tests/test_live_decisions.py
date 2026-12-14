@@ -26,7 +26,10 @@ import pytest
 import searxng_sem_reranker as sem
 from searxng_sem_reranker._config import load_config
 from searxng_sem_reranker._providers import decide, decisions_score
-from searxng_sem_reranker._rosetta.decisions import OPENAI_ASSERTION_ENVELOPE, decision_body
+from searxng_sem_reranker._rosetta.decisions import (
+    OPENAI_ASSERTION_ENVELOPE,
+    decision_body,
+)
 
 pytestmark = [
     pytest.mark.live,
@@ -50,11 +53,36 @@ SEARXNG_CANDIDATES = [
 LIVE_QUERY = "machine learning transformer architecture"
 
 _FALLBACK_DOCS: list[dict] = [
-    {"title": "Transformer architecture in deep learning", "content": "Transformers use self-attention to process sequences in parallel, enabling large language models.", "url": "https://example.test/transformer", "positions": [1]},
-    {"title": "Machine learning fundamentals", "content": "Machine learning algorithms learn patterns from data to make predictions.", "url": "https://example.test/ml-basics", "positions": [1]},
-    {"title": "Attention is all you need", "content": "The seminal paper introduced the transformer with multi-head attention and positional encoding.", "url": "https://example.test/attention", "positions": [1]},
-    {"title": "Banana bread recipe", "content": "Mix flour, sugar, ripe bananas and bake at 350F for an hour.", "url": "https://example.test/banana-bread", "positions": [1]},
-    {"title": "Weather forecast today", "content": "Sunny skies with a high of 25C and light winds from the south.", "url": "https://example.test/weather", "positions": [1]},
+    {
+        "title": "Transformer architecture in deep learning",
+        "content": "Transformers use self-attention to process sequences in parallel, enabling large language models.",
+        "url": "https://example.test/transformer",
+        "positions": [1],
+    },
+    {
+        "title": "Machine learning fundamentals",
+        "content": "Machine learning algorithms learn patterns from data to make predictions.",
+        "url": "https://example.test/ml-basics",
+        "positions": [1],
+    },
+    {
+        "title": "Attention is all you need",
+        "content": "The seminal paper introduced the transformer with multi-head attention and positional encoding.",
+        "url": "https://example.test/attention",
+        "positions": [1],
+    },
+    {
+        "title": "Banana bread recipe",
+        "content": "Mix flour, sugar, ripe bananas and bake at 350F for an hour.",
+        "url": "https://example.test/banana-bread",
+        "positions": [1],
+    },
+    {
+        "title": "Weather forecast today",
+        "content": "Sunny skies with a high of 25C and light winds from the south.",
+        "url": "https://example.test/weather",
+        "positions": [1],
+    },
 ]
 
 DOCS = [
@@ -86,7 +114,9 @@ QUESTIONS = {
 
 
 def _base_url() -> str:
-    return os.environ.get("ROSETTA_PROD_BASE_URL", "https://example.invalid/v1")
+    return os.environ.get(
+        "ROSETTA_PROD_BASE_URL", "https://example.invalid/v1"
+    )
 
 
 def _url_for(fmt: str) -> str:
@@ -114,7 +144,9 @@ def _stage(fmt: str, model: str):
     ).decisions
 
 
-def fetch_searxng_results(query: str, searxng_url: str | None = None, limit: int = 10) -> list[dict]:
+def fetch_searxng_results(
+    query: str, searxng_url: str | None = None, limit: int = 10
+) -> list[dict]:
     """Fetch JSON results from a SearXNG instance.
 
     Tries SEARXNG_CANDIDATES in order when searxng_url is None.
@@ -125,7 +157,13 @@ def fetch_searxng_results(query: str, searxng_url: str | None = None, limit: int
     for base in candidates:
         url = f"{base.rstrip('/')}/search?{urllib.parse.urlencode({'q': query, 'format': 'json'})}"
         try:
-            req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "searxng-bm25-reranker-live-test/1.0"})
+            req = urllib.request.Request(
+                url,
+                headers={
+                    "Accept": "application/json",
+                    "User-Agent": "searxng-bm25-reranker-live-test/1.0",
+                },
+            )
             with urllib.request.urlopen(req, timeout=6) as resp:
                 if resp.status != 200:
                     continue
@@ -135,19 +173,25 @@ def fetch_searxng_results(query: str, searxng_url: str | None = None, limit: int
                 continue
             out: list[dict] = []
             for i, r in enumerate(raw[:limit]):
-                out.append({
-                    "title": r.get("title", "") or "",
-                    "content": r.get("content", "") or r.get("snippet", "") or "",
-                    "url": r.get("url", "") or r.get("link", "") or "",
-                    "positions": [i + 1],
-                })
+                out.append(
+                    {
+                        "title": r.get("title", "") or "",
+                        "content": r.get("content", "") or r.get("snippet", "") or "",
+                        "url": r.get("url", "") or r.get("link", "") or "",
+                        "positions": [i + 1],
+                    }
+                )
             if out:
-                logger.info("Fetched %d results from %s for query=%r", len(out), base, query)
+                logger.info(
+                    "Fetched %d results from %s for query=%r", len(out), base, query
+                )
                 return out
         except Exception as exc:
             logger.debug("SearXNG fetch failed for %s: %s", base, exc)
             continue
-    logger.warning("No SearXNG instance reachable (tried %s); using synthetic fallback", candidates)
+    logger.warning(
+        "No SearXNG instance reachable (tried %s); using synthetic fallback", candidates
+    )
     return list(_FALLBACK_DOCS[:limit])
 
 
@@ -193,7 +237,9 @@ def test_decide_live(fmt: str, model: str) -> None:
 
 @pytest.mark.parametrize("model", ["jev-preview", "drex-v2.0"])
 @pytest.mark.parametrize("fmt", ["systemone", "openai_decisions"])
-def test_live_decisions_per_result_and_multi_choice(fmt: str, model: str, caplog) -> None:
+def test_live_decisions_per_result_and_multi_choice(
+    fmt: str, model: str, caplog
+) -> None:
     """Fetch real SearXNG results and score via decisions stage in both modes."""
     results = fetch_searxng_results(LIVE_QUERY, limit=5)
     assert len(results) >= 1
@@ -207,12 +253,19 @@ def test_live_decisions_per_result_and_multi_choice(fmt: str, model: str, caplog
         "relevance": {
             "type": "assertion",
             "instructions": "Is this document relevant to the query?",
-            "criteria": [{"label": "false", "description": "not relevant"}, {"label": "true", "description": "relevant"}],
+            "criteria": [
+                {"label": "false", "description": "not relevant"},
+                {"label": "true", "description": "relevant"},
+            ],
         },
         "topic": {
             "type": "choice",
             "instructions": "What is the main topic of the document?",
-            "criteria": [{"label": "machine learning"}, {"label": "cooking"}, {"label": "weather"}],
+            "criteria": [
+                {"label": "machine learning"},
+                {"label": "cooking"},
+                {"label": "weather"},
+            ],
         },
         "quality": {
             "type": "score",
@@ -222,31 +275,36 @@ def test_live_decisions_per_result_and_multi_choice(fmt: str, model: str, caplog
     }
 
     for mode in ("per_result", "multi_choice"):
-        cfg = load_config({
-            "sem_reranker": {
-                "decisions": {
-                    "enabled": True,
-                    "format": fmt,
-                    "url": url,
-                    "model": model,
-                    "api_key_env": "ROSETTA_PROD_KEY",
-                    "mode": mode,
-                    "top_k": 10,
-                    "timeout_ms": 30000,
-                    "score_question": "relevance",
-                    "questions": questions_block,
+        cfg = load_config(
+            {
+                "sem_reranker": {
+                    "decisions": {
+                        "enabled": True,
+                        "format": fmt,
+                        "url": url,
+                        "model": model,
+                        "api_key_env": "ROSETTA_PROD_KEY",
+                        "mode": mode,
+                        "top_k": 10,
+                        "timeout_ms": 30000,
+                        "score_question": "relevance",
+                        "questions": questions_block,
+                    }
                 }
             }
-        })
+        )
         assert cfg.decisions.resolve_key(), "ROSETTA_PROD_KEY did not resolve"
         scores = sem.score_decisions(LIVE_QUERY, results, cfg)
-        assert len(scores) == len(results), f"scores len mismatch for {fmt}/{model}/{mode}"
+        assert len(scores) == len(results), (
+            f"scores len mismatch for {fmt}/{model}/{mode}"
+        )
         if not any(s is not None for s in scores):
             logger.warning("All scores None for %s/%s/%s", fmt, model, mode)
         for s in scores:
             if s is not None:
                 assert isinstance(s, float)
                 import math
+
                 assert math.isfinite(s)
         print(f"[{fmt}/{model}/{mode}] scores={scores} n={len(results)}")
 
@@ -262,28 +320,33 @@ def test_live_decisions_plugin_fusion(caplog) -> None:
 
     base = _base_url().rstrip("/")
     searx.settings.clear()
-    searx.settings.update({
-        "sem_reranker": {
-            "decisions": {
-                "enabled": True,
-                "format": "systemone",
-                "url": f"{base}/systemone",
-                "model": "jev-preview",
-                "api_key_env": "ROSETTA_PROD_KEY",
-                "mode": "per_result",
-                "top_k": 10,
-                "timeout_ms": 30000,
-                "score_question": "relevance",
-                "questions": {
-                    "relevance": {
-                        "type": "assertion",
-                        "instructions": "Is this document relevant to the query?",
-                        "criteria": [{"label": "false", "description": "not relevant"}, {"label": "true", "description": "relevant"}],
-                    }
-                },
+    searx.settings.update(
+        {
+            "sem_reranker": {
+                "decisions": {
+                    "enabled": True,
+                    "format": "systemone",
+                    "url": f"{base}/systemone",
+                    "model": "jev-preview",
+                    "api_key_env": "ROSETTA_PROD_KEY",
+                    "mode": "per_result",
+                    "top_k": 10,
+                    "timeout_ms": 30000,
+                    "score_question": "relevance",
+                    "questions": {
+                        "relevance": {
+                            "type": "assertion",
+                            "instructions": "Is this document relevant to the query?",
+                            "criteria": [
+                                {"label": "false", "description": "not relevant"},
+                                {"label": "true", "description": "relevant"},
+                            ],
+                        }
+                    },
+                }
             }
         }
-    })
+    )
 
     results_map = {str(i): dict(r) for i, r in enumerate(results_list)}
     for v in results_map.values():
@@ -306,4 +369,6 @@ def test_live_decisions_plugin_fusion(caplog) -> None:
 
     for v in results_map.values():
         assert "positions" in v
-    print(f"[plugin fusion] before={orig_positions} after={ {k: v['positions'] for k, v in results_map.items()} }")
+    print(
+        f"[plugin fusion] before={orig_positions} after={ {k: v['positions'] for k, v in results_map.items()} }"
+    )
