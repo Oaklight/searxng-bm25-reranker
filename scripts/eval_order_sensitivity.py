@@ -90,15 +90,15 @@ def make_fake_decide(mapping):
             if "_" in qid and qid.split("_")[0].isdigit():
                 # multi_choice: qid like "2_q0"
                 idx = int(qid.split("_")[0])
-                l = [1, 2, 3, 4, 5][idx] if idx < 5 else 1
+                doc_len = [1, 2, 3, 4, 5][idx] if idx < 5 else 1
             else:
                 # per_result: extract Document
                 if "Document:" in state:
                     doc = state.split("Document:")[-1].strip()
-                    l = len(doc)
+                    doc_len = len(doc)
                 else:
-                    l = 1
-            prob = mapping.get(l, 0.2)
+                    doc_len = 1
+            prob = mapping.get(doc_len, 0.2)
             out[qid] = {"type": "assertion", "value": prob > 0.5, "probability": prob}
         return out
 
