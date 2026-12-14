@@ -184,6 +184,30 @@ class TestPostJson:
         post_json("https://host/v1/rerank", {}, "", 1.0)
         assert "Authorization" not in captured["headers"]
 
+    def test_response_size_is_capped(self, monkeypatch) -> None:
+        captured: dict = {}
+
+        def fake_post(url, **kwargs):
+            captured.update(kwargs)
+            return _FakeResponse({"ok": True})
+
+        monkeypatch.setattr(httpclient, "post", fake_post)
+        post_json("https://host/v1/rerank", {}, "", 1.0)
+        assert captured["max_response_size"] == 64 * 1024 * 1024
+
+    def test_oversized_response_is_not_retryable(self, monkeypatch) -> None:
+        calls: list[str] = []
+
+        def fake_post(url, **kwargs):
+            calls.append(url)
+            raise httpclient.ResponseTooLargeError(url, 64 * 1024 * 1024)
+
+        monkeypatch.setattr(httpclient, "post", fake_post)
+        with pytest.raises(ProviderError) as excinfo:
+            post_json("https://host/v1/rerank", {}, "", 1.0)
+        assert excinfo.value.retryable is False
+        assert len(calls) == 1
+
 
 class TestDirectApiKey:
     def test_api_key_works_without_an_env_name(self, monkeypatch) -> None:

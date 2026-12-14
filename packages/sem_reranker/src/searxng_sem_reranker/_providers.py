@@ -28,6 +28,12 @@ class ProviderError(Exception):
         self.retryable = retryable
 
 
+# Cap on the decompressed provider response body. Embedding batches are the
+# largest legitimate payloads (thousands of floats per text); 64 MiB covers
+# them while still bounding decompression bombs and runaway responses.
+_MAX_RESPONSE_BYTES = 64 * 1024 * 1024
+
+
 def embed(
     stage: StageConfig,
     texts: list[str],
@@ -204,6 +210,7 @@ def post_json(
             headers=headers,
             timeout=timeout_s,
             max_redirects=0,
+            max_response_size=_MAX_RESPONSE_BYTES,
         )
         if not isinstance(response, httpclient.Response):
             raise ProviderError("provider returned a streaming response")
@@ -222,6 +229,10 @@ def post_json(
         )
     except ProviderError:
         raise
+    except httpclient.ResponseTooLargeError as exc:
+        raise ProviderError(
+            f"provider response from {url} exceeded {_MAX_RESPONSE_BYTES} bytes"
+        ) from exc
     except httpclient.HTTPError as exc:
         raise ProviderError(
             f"HTTP {exc.status_code} from {url}: {_excerpt(exc.body)}",
