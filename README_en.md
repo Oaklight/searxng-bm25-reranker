@@ -18,6 +18,8 @@ optional coordination protocol.
 | [`packages/bm25_reranker`](packages/bm25_reranker) | `searxng-bm25-reranker` | `bm25_reranker` | BM25F text relevance |
 | [`packages/sem_reranker`](packages/sem_reranker) | `searxng-sem-reranker` | `sem_reranker` | Embedding, cross-encoder, and decisions (SystemOne / OpenAI Decisions) |
 
+sem_reranker has three optional stages — embedding, cross-encoder rerank, and decisions (SystemOne / OpenAI Decisions) — each off by default.
+
 Both are runtime-dependency-free. The only third-party code is copied into
 `_vendor/` with the [zerodep](https://github.com/Oaklight/zerodep) CLI. Wire formats are ported from [llm-rosetta](https://github.com/Oaklight/llm-rosetta) and collected in `packages/sem_reranker/src/searxng_sem_reranker/_rosetta/` — see its README for sync notes.
 
@@ -71,11 +73,13 @@ rerankers:
   coordinator: sem_reranker
 ```
 
-Both stages are optional. The example enables rerank only; embedding is off
-by default. Set `embedding.enabled: true` to add vector similarity. Embedding
-also supports `query_prefix`, `document_prefix`, and `max_tokens`. Each stage
-has its own `format`, `url`, `api_key_env`, and `api_key`. Embedding and rerank
-can use different hosts and different keys. The full schema is in the
+All three stages — embedding, rerank, and decisions — are optional. The example
+enables rerank only; embedding and decisions are off by default. Set
+`embedding.enabled: true` or `decisions.enabled: true` to enable them. Embedding
+supports `query_prefix`, `document_prefix`, and `max_tokens`. Decisions supports
+`mode` (per_result/multi_choice) and `questions` (assertion/choice/score). Each
+stage has its own `format`, `url`, `api_key_env`, and `api_key`. Each stage can
+use a different host and key. The full schema is in the
 [sem_reranker README](packages/sem_reranker/README_en.md).
 
 Two SearXNG rules matter:
@@ -94,7 +98,7 @@ plugins write `positions`, so exactly one plugin may do the work.
 
 Set `rerankers.coordinator` to `bm25_reranker` or `sem_reranker`. The named
 plugin computes its own signal, optionally imports the other package's scoring
-function, fuses engine order + BM25 + neural scores with RRF, and rewrites
+function, fuses engine order + BM25 + neural + decisions scores with RRF, and rewrites
 positions once. The other plugin returns without a network call or a position
 write.
 
