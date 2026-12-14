@@ -80,7 +80,7 @@ sem_reranker:
   decisions:
     enabled: false
     format: systemone              # systemone | openai_decisions
-    url: https://api.typesafe.ai/v1/systemone  # 直连 Typesafe，或经由 Rosetta https://rosetta.service.oaklight.top/v1/systemone；openai_decisions 用 https://api.openai.com/v1/decisions
+    url: https://api.typesafe.ai/v1/systemone  # or https://api.openai.com/v1/decisions (via Rosetta: https://rosetta.service.oaklight.top/v1/...)
     model: drex-v2.0  # jev-preview (SystemOne) / gpt-6-luna (OpenAI Decisions)
     api_key_env: ""
     api_key: ""
@@ -162,9 +162,9 @@ sem_reranker:
 | embedding | `Qwen/Qwen3-Embedding-0.6B` | 32k |
 | rerank | `BAAI/bge-reranker-v2-m3` | 8k |
 | rerank | `Qwen/Qwen3-Reranker-0.6B` | 32k |
-| decisions | `drex-v2.0`（Nace.ai） | SystemOne |
-| decisions | `jev-preview`（Typesafe） | SystemOne |
-| decisions | `gpt-6-luna`（OpenAI） | OpenAI Decisions |
+| decisions | drex-v2.0 (SystemOne, TypeSafe) | Jev family |
+| decisions | jev-preview (SystemOne) | Jev |
+| decisions | gpt-6-luna (OpenAI Decisions) | api.openai.com/v1/decisions |
 
 插件不假设向量维度，也不假设模型专用分词器。`max_chars` 在请求前截断过长的查询或文档；正常的 SearXNG 摘要远低于 8k 限制。
 
@@ -195,6 +195,8 @@ sem_reranker:
 经由 Rosetta 网关：`https://rosetta.service.oaklight.top/v1/systemone` 或 `/v1/decisions`，模型相同。
 
 直接上游端点：`https://api.typesafe.ai/v1/systemone`（SystemOne：`drex-v2.0`、`jev-preview`）与 `https://api.openai.com/v1/decisions`（OpenAI Decisions：`gpt-6-luna`）。经由 Rosetta 网关：`https://rosetta.service.oaklight.top/v1/systemone` 或 `/v1/decisions`。
+
+All 9 formats are ported from llm-rosetta (embeddings: openai/cohere/jina/voyage, rerank: jina/cohere/voyage, decisions: systemone/openai_decisions) — see _rosetta/README.md.
 
 ### Wire-format 来源（`_rosetta`）
 
