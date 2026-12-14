@@ -515,7 +515,7 @@ def _fetch_multi_answers(
         return None
     for qid, ans in answers.items():
         # fall back to plain key if qid not in expanded (defensive)
-        instr = expanded.get(qid).instructions if qid in expanded else ""
+        instr = c.instructions if (c := expanded.get(qid)) is not None else ""
         key = _multi_choice_key(stage, state, qid, instr)
         with _CACHE_LOCK:
             cache[key] = ans
