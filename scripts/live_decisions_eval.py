@@ -52,7 +52,6 @@ def fetch_searxng(query, limit=10):
 
 
 def make_settings(format_name, model, mode, score_question=""):
-    base_url = ROSETTA_BASE_URL.rstrip("/")
     # Endpoint: /v1/systemone or /v1/decisions
     suffix = "/v1/systemone" if format_name == "systemone" else "/v1/decisions"
     # If base already ends with /v1, we need to avoid doubling. Reconstruct from known host.
@@ -158,7 +157,7 @@ for query in queries:
             continue
         dt = time.time() - t0
         print(
-            f"    time={dt:.1f}s scores={['%.3f' % s if s is not None else 'None' for s in scores]}"
+            f"    time={dt:.1f}s scores={[f'{s:.3f}' if s is not None else 'None' for s in scores]}"
         )
         # Reranked order
         ranked = sorted(

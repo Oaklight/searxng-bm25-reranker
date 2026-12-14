@@ -6,6 +6,7 @@ import subprocess
 import sys
 import urllib.request
 import urllib.parse
+import pathlib
 
 QUERIES = ["machine learning", "python asyncio", "rust ownership"]
 SEARXNG_URL = "https://searxng.service.oaklight.top/search"
@@ -99,8 +100,6 @@ except Exception as e:
     dt = time.monotonic() - t0
     print(json.dumps({"error": str(e)[:600], "type": type(e).__name__, "dt": dt, "url": url}))
 """
-
-import pathlib
 
 worker_path = "/tmp/_live_worker.py"
 pathlib.Path(worker_path).write_text(WORKER)
